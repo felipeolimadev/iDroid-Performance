@@ -38,3 +38,4 @@ Collect-deferred-pipeline-answers-in-a-single-table-.patch
 copied-compare-clean-chunks-before-taking-a-snapshot.patch
 bundle-size-a-function-s-bitcode-from-its-wrapper-wh.patch
 vulkan-persist-pipeline-answers-by-device-and-driver.patch
+vulkan-include-translation-profile-and-runtime-versions-in-pipeline-answer-identity.patch
