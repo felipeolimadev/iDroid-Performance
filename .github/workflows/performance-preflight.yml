@@ -153,6 +153,7 @@ jobs:
             build/gpu/host/bin/reims-vgpu-compile; do
             readelf -h "$artifact" | grep -q 'Machine:.*AArch64'
           done
+          readelf -d build/gpu/host/bin/gpu-host | grep -q 'libreims_vgpu.so'
           sha256sum build/gpu/host/bin/gpu-host build/gpu/host/lib/libreims_vgpu.so \
             build/gpu/host/bin/reims-vgpu-compile | tee performance-results/gpu-android.sha256
       - uses: actions/upload-artifact@v7

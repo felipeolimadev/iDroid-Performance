@@ -101,6 +101,10 @@ pipelineCacheUUID; incompatible device/driver headers therefore do not share
 blobs. Its reaper seeds asynchronously, writes after quiet/idle growth and on
 quiesce/drop, retains up to four blobs, and bounds one cache at 256 MiB. Do not
 add a second driver-cache persistence mechanism.
+On Android, Gpu.java starts the host with HOME set to its app-private gpu
+directory and XDG_CACHE_HOME set to that directory's .cache child, so
+user_cache_directory() resolves to the same app-private cache root across
+launches without depending on an ambient shell HOME.
 
 The lowerings and render records are separate files in the translation store:
 their keys include the translator profile fingerprint and semantics version,
@@ -110,7 +114,11 @@ pipeline_answers_identity()'s default None. The implemented versioned identity
 now includes full device UUID, pipelineCacheUUID, vendor/device IDs, driver and
 API versions, translator profile fingerprint, SEMANTICS_VERSION,
 ARTIFACT_FORMAT_VERSION and RUNTIME_VERSION. PipelineAnswers::open additionally
-binds the host library build identity and its own file format, and refuses
+binds the host executable and the loaded image containing the library. This
+matters on Android because gpu-host dynamically loads libreims_vgpu.so:
+current_exe() alone names only libgpuhost.so and would miss a library-only
+update. The Unix build identity now uses dladdr to fingerprint both files;
+statically linked hosts resolve both to the same executable. The cache refuses
 persistence when either stable Vulkan UUID is unavailable or the profile
 fingerprint is not 32 bytes. This stores reflection answers, not compiled
 VkPipeline binaries; it must not be credited with eliminating driver compilation
@@ -144,7 +152,7 @@ the flush-point breakdown show a meaningful cost.
 
 | ID | Experiment | Measure / decision |
 | --- | --- | --- |
-| P0 | Establish CI preflight, reproducible baseline, metadata and artifact provenance | exact toolchain and firmware version, cold/warm data, failure modes, baseline run; cross-compile the Android arm64 GPU runtime/host; resolve the macOS Xcode runner and signing for the full guest bundle |
+| P0 | Establish CI preflight, reproducible baseline, metadata and artifact provenance | exact toolchain and firmware version, cold/warm data, failure modes, baseline run; cross-compile the Android arm64 GPU runtime/host (first build passed; revalidate the loaded-library identity patch); resolve the macOS Xcode runner and signing for the full guest bundle |
 | P1 | Profile host/guest boundary, CPU contention, stalls | per-selector/type counts and timing, p50/p95/p99 frame gaps, separate pipeline waits, GPU and present times; low overhead when tracing off |
 | P2 | Reduce synchronous GPU work and queue contention | inspect Submit/SubmitBatch, object lifetime and cache-hit queries; optimize only proven hot paths; preserve fences, ordering, errors |
 | P3 | Shader/pipeline lifetime and caches | cache hit rates, cold/warm creation and first-use stalls, memory/disk limits and invalidation; no proprietary blobs in CI artifacts |

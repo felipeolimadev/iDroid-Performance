@@ -1,0 +1,150 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: felipeolimadev <23639473+felipeolimadev@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 12:03:31 +0000
+Subject: [PATCH] graphics: include loaded runtime image in answer build
+ identity
+
+Signed-off-by: felipeolimadev <23639473+felipeolimadev@users.noreply.github.com>
+---
+ crates/reims-vgpu/Cargo.toml                  |  8 ++--
+ crates/reims-vgpu/src/graphics/answers.rs     | 38 ++++++++++++++-----
+ .../reims-vgpu/src/graphics/answers/unix.rs   | 34 ++++++++++++++++-
+ 3 files changed, 65 insertions(+), 15 deletions(-)
+
+diff --git a/crates/reims-vgpu/Cargo.toml b/crates/reims-vgpu/Cargo.toml
+index cd1c242cd4b6472843f94897b91df50392c7e72a..0bb16b8e7b0dd6d7e7f649bf06bac040502b4b05 100644
+--- a/crates/reims-vgpu/Cargo.toml
++++ b/crates/reims-vgpu/Cargo.toml
+@@ -45,6 +45,10 @@ reims-vgpu-vulkan.workspace = true
+ # The platform's runtime, metal2vulkan-runtime: the pool's block source over it (`pool::rt_blocks`).
+ metal2vulkan-runtime.workspace = true
+ 
++# The image containing this library (dladdr), part of a persisted answer's build identity.
++[target.'cfg(unix)'.dependencies]
++libc.workspace = true
++
+ # On Windows, a file's ID and times, which name the library's build (`graphics/answers/windows.rs`),
+ # and the lines a fault writes (`faults.rs`): its exception handler, the loader's and the unwind's
+ # queries, the thread's name and stderr.
+@@ -69,10 +73,6 @@ reims-vgpu-window = { workspace = true, features = ["testkit"] }
+ reims-vgpu-video-conformance = { path = "../reims-vgpu-video/conformance" }
+ # A test's window, which makes the Vulkan surfaces asked of it (`graphics::rt_window`'s tests).
+ ash.workspace = true
+-# The tests' host calls: on Linux the guest's RAM as a host maps it (`platform::tests`), whether a
+-# page is mapped, and the cost measurements' clocks and threads.
+-libc.workspace = true
+-
+ # On Windows, the tests' host calls: a page's state, a pagefile section for the guest's RAM, and
+ # the cost measurements' clocks.
+ [target.'cfg(windows)'.dev-dependencies]
+diff --git a/crates/reims-vgpu/src/graphics/answers.rs b/crates/reims-vgpu/src/graphics/answers.rs
+index 41065e34668b6ac8d1b5ace6a626eba9e1e646ca..87da6e5d873e247aa2e39a4109904802e8a97fbd 100644
+--- a/crates/reims-vgpu/src/graphics/answers.rs
++++ b/crates/reims-vgpu/src/graphics/answers.rs
+@@ -487,13 +487,21 @@ pub(crate) fn answers_identity(platform: &[u8], build: &[u8]) -> [u8; 32] {
+     hasher.finalize().into()
+ }
+ 
+-/// The build of this library that runs: the file its code runs from, the host's executable, which
+-/// links the library statically (QEMU's `reims-graphics-pci`), as [`file_build`] tells it. A new
+-/// build of the library, or of its host, is another identity's, so no answer a build gave reaches
+-/// a guest of another, whatever its decode, platform or replies changed. `None` where the file
+-/// cannot be told: then nothing is kept past the device's life.
++/// The build of the host and the loaded image containing this library. On Android the latter is
++/// libreims_vgpu.so, dynamically loaded by gpu-host; on a statically linked Unix host both paths
++/// name the same executable. Windows keeps the host executable identity. Naming both on Unix
++/// prevents answers from surviving a library-only update.
++#[inline(never)]
+ pub(crate) fn library_build() -> Option<Vec<u8>> {
+-    file_build(&std::env::current_exe().ok()?)
++    let mut build = file_build(&std::env::current_exe().ok()?)?;
++    #[cfg(unix)]
++    {
++        let image = unix::loaded_image(library_build as *const () as *const libc::c_void)?;
++        let image_build = file_build(&image)?;
++        build.extend_from_slice(&u64::try_from(image_build.len()).ok()?.to_le_bytes());
++        build.extend_from_slice(&image_build);
++    }
++    Some(build)
+ }
+ 
+ /// The directory of the files, [`DIR`] in the user's cache directory
+@@ -983,11 +991,21 @@ mod tests {
+             answers_identity(b"a", b"bc"),
+             "the parts' bounds are named"
+         );
+-        let build = library_build().expect("the test binary's build is told");
++        let build = library_build().expect("the host and loaded image builds are told");
+         assert_eq!(library_build(), Some(build.clone()));
+-        let exe = std::fs::canonicalize(std::env::current_exe().unwrap()).unwrap();
+-        assert!(build.starts_with(exe.as_os_str().as_encoded_bytes()));
+-        assert_eq!(build.len(), exe.as_os_str().len() + 3 * 8 + 4 * 8);
++        let exe = file_build(&std::env::current_exe().unwrap()).unwrap();
++        assert!(build.starts_with(&exe));
++        #[cfg(unix)]
++        {
++            let image = unix::loaded_image(library_build as *const () as *const libc::c_void)
++                .expect("dladdr identifies the image containing this library");
++            let image_build = file_build(&image).expect("loaded image file is readable");
++            let length = u64::try_from(image_build.len()).unwrap().to_le_bytes();
++            assert_eq!(&build[exe.len()..exe.len() + 8], length.as_slice());
++            assert_eq!(&build[exe.len() + 8..], image_build.as_slice());
++        }
++        #[cfg(windows)]
++        assert_eq!(build, exe);
+     }
+ 
+     /// Another file of the same size at the same path, renamed over it as a link or an install
+diff --git a/crates/reims-vgpu/src/graphics/answers/unix.rs b/crates/reims-vgpu/src/graphics/answers/unix.rs
+index 9484543dd59a281d7564509ea2089ef2c97f210c..e16d283a8af9deacff81b8d8dd41d83b409f76f0 100644
+--- a/crates/reims-vgpu/src/graphics/answers/unix.rs
++++ b/crates/reims-vgpu/src/graphics/answers/unix.rs
+@@ -2,8 +2,32 @@
+ //! that runs (`super::library_build`), and whether a path still names an open file
+ //! ([`same_file`]).
+ 
++use std::ffi::CStr;
+ use std::fs::File;
+-use std::path::Path;
++use std::os::unix::ffi::OsStrExt;
++use std::path::{Path, PathBuf};
++
++/// The loaded image containing address, e.g. libreims_vgpu.so on Android. dladdr gives
++/// the actual shared-library file, unlike current_exe(), which names gpu-host.
++pub(super) fn loaded_image(address: *const libc::c_void) -> Option<PathBuf> {
++    let mut info = std::mem::MaybeUninit::<libc::Dl_info>::zeroed();
++    // SAFETY: dladdr writes a Dl_info for this process image; its filename is a NUL-terminated
++    // loader-owned string, copied into an owned PathBuf before returning.
++    if unsafe { libc::dladdr(address, info.as_mut_ptr()) } == 0 {
++        return None;
++    }
++    // SAFETY: dladdr returned nonzero and initialized the complete Dl_info.
++    let info = unsafe { info.assume_init() };
++    if info.dli_fname.is_null() {
++        return None;
++    }
++    // SAFETY: dli_fname is a NUL-terminated path owned by the dynamic loader.
++    let path = unsafe { CStr::from_ptr(info.dli_fname) };
++    if path.to_bytes().is_empty() {
++        return None;
++    }
++    Some(PathBuf::from(std::ffi::OsStr::from_bytes(path.to_bytes())))
++}
+ 
+ /// The file at `path`, as a build: its path with every link resolved (each of reims-ctl's QEMU
+ /// installs is a directory of its own, named for its time and commit, which `qemu/current` links
+@@ -39,6 +63,14 @@ pub(super) fn same_file(file: &File, path: &Path) -> bool {
+     }
+ }
+ 
++#[cfg(test)]
++#[test]
++fn loaded_image_is_an_existing_file() {
++    let address = super::library_build as *const () as *const libc::c_void;
++    let image = loaded_image(address).expect("dladdr identifies this library image");
++    assert!(image.is_file(), "loaded image exists: {}", image.display());
++}
++
+ /// A symbolic link at `link` to `original`, for the tests.
+ #[cfg(test)]
+ pub(super) fn symlink(original: &Path, link: &Path) -> std::io::Result<()> {

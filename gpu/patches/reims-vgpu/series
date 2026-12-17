@@ -44,3 +44,4 @@ copied-skip-rescanning-read-only-chunks-across-split.patch
 bundle-accept-the-camera-s-viewport-transform-select.patch
 vulkan-persist-pipeline-answers-by-device-and-driver.patch
 vulkan-include-translator-profile-and-versions-in-an.patch
+graphics-include-loaded-runtime-image-in-answer-buil.patch

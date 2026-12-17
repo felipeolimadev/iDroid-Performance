@@ -76,12 +76,22 @@ jobs:
             export IDROID_GPU_PATCH_BASE=HEAD^1
           fi
           scripts/test-gpu-patches.sh commits
-      - name: Run Vulkan pipeline-answer identity tests
+      - name: Check reims-vgpu formatting
         if: matrix.repo == 'reims-vgpu'
         working-directory: build/gpu-patches/reims-vgpu
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/build/gpu-patches/target-reims-vgpu
-        run: cargo test -p reims-vgpu-vulkan pipeline_answers_identity -- --nocapture
+        run: cargo fmt --all -- --check
+      - name: Run persistent pipeline-answer identity tests
+        if: matrix.repo == 'reims-vgpu'
+        working-directory: build/gpu-patches/reims-vgpu
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/build/gpu-patches/target-reims-vgpu
+        run: |
+          set -euo pipefail
+          cargo test -p reims-vgpu another_build_or_platform_is_another_identity -- --nocapture
+          cargo test -p reims-vgpu loaded_image_is_an_existing_file -- --nocapture
+          cargo test -p reims-vgpu-vulkan pipeline_answers_identity -- --nocapture
       - uses: actions/cache/save@v6
         if: github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
         with:
