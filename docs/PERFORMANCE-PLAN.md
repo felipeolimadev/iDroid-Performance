@@ -83,17 +83,15 @@ A single uncontrolled device capture (not a cross-device benchmark) reported:
 
 There are three separate caches: translated shader modules, Vulkan driver
 pipeline binaries, and Metal pipeline-answer/reflection data. The Vulkan
-GpuDevice implementation currently inherits pipeline_answers_identity()'s
-default None. PipelineAnswers::open persists answers only when both a stable
-platform identity and the runtime build identity exist, so the Vulkan path keeps
-these answers in memory only. The gpu-host log reported zero answers from earlier
-runs. This is a concrete cross-run cache opportunity, distinct from the Vulkan
-driver cache. Implement a versioned identity from full device UUID,
-pipelineCacheUUID, vendor/device IDs, driver version and API version; refuse
-persistence when stable UUIDs are unavailable. The runtime build identity already
-invalidates answers when the host artifact changes. This cache stores reflection
-answers, not compiled VkPipeline binaries, so do not promise it removes driver
-compilation or first-use waits. Measure cold and warm runs before and after.
+GpuDevice implementation previously inherited pipeline_answers_identity()'s
+default None. A patch now supplies a versioned identity from full device UUID,
+pipelineCacheUUID, vendor/device IDs, driver version and API version; it refuses
+persistence when either stable UUID is unavailable. PipelineAnswers::open combines
+this with the runtime build identity, invalidating answers when the host artifact
+changes. Tests cover driver/API/device/cache-UUID changes and missing UUID fallback.
+This cache stores reflection answers, not compiled VkPipeline binaries, so do not
+promise it removes driver compilation or first-use waits. Validate the patch in
+the GPU patch-series workflow and measure cold/warm runs before and after.
 
 ## Work queue
 

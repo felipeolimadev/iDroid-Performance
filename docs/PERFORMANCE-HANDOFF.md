@@ -113,3 +113,15 @@ Add identity mismatch tests and run the GPU patch-series workflow. Then compare
 cold/warm runs before claiming a gain. A second physical-device launch was not
 forced because ChatGPT was foreground on the connected phone; avoid interrupting
 the user's active app for a warm-cache experiment.
+
+R09: implemented the Vulkan pipeline-answer identity in the reims-vgpu working
+copy and exported it as
+gpu/patches/reims-vgpu/vulkan-persist-pipeline-answers-by-device-and-driver.patch.
+The identity is versioned and includes full device UUID, pipelineCacheUUID,
+vendor/device IDs, driver version and Vulkan API version. It returns None if
+either UUID is zero, avoiding unsafe cross-device/driver reuse. PipelineAnswers
+continues to combine this platform identity with the host runtime build identity.
+Added tests for identity changes and missing UUID fallback. The source working
+copy matches the exported patch series. cargo fmt/test are running; GPU patch
+workflow validation is next. No runtime performance gain is claimed until
+cold/warm device measurements verify it.

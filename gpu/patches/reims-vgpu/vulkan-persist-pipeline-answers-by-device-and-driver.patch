@@ -1,0 +1,136 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: felipeolimadev <23639473+felipeolimadev@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 02:58:21 +0000
+Subject: [PATCH] vulkan: persist pipeline answers by device and driver
+ identity
+
+Signed-off-by: felipeolimadev <23639473+felipeolimadev@users.noreply.github.com>
+---
+ .../src/rt_platform/answers.rs                | 65 ++++++++++++++++++-
+ .../src/rt_platform/device.rs                 |  9 +++
+ 2 files changed, 73 insertions(+), 1 deletion(-)
+
+diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs b/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs
+index 99d603cac0193a330a4b22f335d59ec74eb81dba..eb653fb9011013af146aeadcec36e5395aba05d5 100644
+--- a/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs
++++ b/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs
+@@ -177,7 +177,13 @@ pub struct Facts {
+     pub vendor_id: u32,
+     /// `deviceID`.
+     pub device_id: u32,
+-    /// `pipelineCacheUUID`.
++    /// deviceUUID, the full physical-device identity (not only its folded registry ID).
++    pub device_uuid: [u8; vk::UUID_SIZE],
++    /// driverVersion.
++    pub driver_version: u32,
++    /// apiVersion.
++    pub api_version: u32,
++    /// pipelineCacheUUID, which identifies driver pipeline-cache compatibility.
+     pub pipeline_cache_uuid: [u8; vk::UUID_SIZE],
+     /// The device's limits.
+     pub limits: vk::PhysicalDeviceLimits,
+@@ -237,6 +243,26 @@ pub fn registry_id(uuid: &[u8; vk::UUID_SIZE]) -> u64 {
+     word(low) ^ word(high)
+ }
+ 
++/// Stable platform identity for pipeline reflection answers. The runtime binary identity is
++/// combined separately by PipelineAnswers::open, so a translator/runtime build change invalidates
++/// the cache too. Without both Vulkan UUIDs, sharing answers across process lifetimes is unsafe.
++pub fn pipeline_answers_identity(facts: &Facts) -> Option<Vec<u8>> {
++    if facts.device_uuid.iter().all(|byte| *byte == 0)
++        || facts.pipeline_cache_uuid.iter().all(|byte| *byte == 0)
++    {
++        return None;
++    }
++    let mut identity = Vec::with_capacity(96);
++    identity.extend_from_slice(b"reims-vgpu-vulkan-pipeline-answers-v1\0");
++    identity.extend_from_slice(&facts.device_uuid);
++    identity.extend_from_slice(&facts.pipeline_cache_uuid);
++    identity.extend_from_slice(&facts.vendor_id.to_le_bytes());
++    identity.extend_from_slice(&facts.device_id.to_le_bytes());
++    identity.extend_from_slice(&facts.driver_version.to_le_bytes());
++    identity.extend_from_slice(&facts.api_version.to_le_bytes());
++    Some(identity)
++}
++
+ /// `maxArgumentBufferSamplerCount`: the indices of rt's sampler class, each of which a sampler
+ /// state an argument buffer names takes.
+ fn sampler_count() -> u64 {
+@@ -456,6 +482,9 @@ pub(crate) mod tests {
+             registry_id: 7,
+             vendor_id: 0x1002,
+             device_id: 0x15bf,
++            device_uuid: [0xcd; vk::UUID_SIZE],
++            driver_version: 0x10001,
++            api_version: vk::API_VERSION_1_3,
+             pipeline_cache_uuid: [0xab; vk::UUID_SIZE],
+             limits: vk::PhysicalDeviceLimits {
+                 max_image_dimension2_d: 32768,
+@@ -489,6 +518,40 @@ pub(crate) mod tests {
+         }
+     }
+ 
++    #[test]
++    fn pipeline_answers_identity_is_stable_and_driver_specific() {
++        let facts = roomy();
++        let identity = pipeline_answers_identity(&facts).expect("stable Vulkan UUIDs");
++        assert!(identity.starts_with(b"reims-vgpu-vulkan-pipeline-answers-v1\0"));
++
++        let mut changed = facts.clone();
++        changed.driver_version += 1;
++        assert_ne!(pipeline_answers_identity(&facts), pipeline_answers_identity(&changed));
++
++        let mut changed = facts.clone();
++        changed.api_version += 1;
++        assert_ne!(pipeline_answers_identity(&facts), pipeline_answers_identity(&changed));
++
++        let mut changed = facts.clone();
++        changed.device_uuid[0] ^= 1;
++        assert_ne!(pipeline_answers_identity(&facts), pipeline_answers_identity(&changed));
++
++        let mut changed = facts.clone();
++        changed.pipeline_cache_uuid[0] ^= 1;
++        assert_ne!(pipeline_answers_identity(&facts), pipeline_answers_identity(&changed));
++    }
++
++    #[test]
++    fn pipeline_answers_identity_refuses_missing_stable_uuids() {
++        let mut facts = roomy();
++        facts.device_uuid = [0; vk::UUID_SIZE];
++        assert!(pipeline_answers_identity(&facts).is_none());
++
++        let mut facts = roomy();
++        facts.pipeline_cache_uuid = [0; vk::UUID_SIZE];
++        assert!(pipeline_answers_identity(&facts).is_none());
++    }
++
+     /// On a device of Metal's limits or more, the counts are Metal's but the rate map layers, of
+     /// which rt makes none, the flags Metal's but the Vulkan platform's own, the primitive types
+     /// the five public ones rt draws, and the heap buffer query answers rt's of the page.
+diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/device.rs b/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
+index e38fb30b487ed4e782918630cf5312b85522770b..e8834cf9059d6fcd67406d5870eeca7cac475bec 100644
+--- a/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
++++ b/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
+@@ -3008,6 +3008,9 @@ fn facts(
+         registry_id: answers::registry_id(uuid),
+         vendor_id: properties.vendor_id,
+         device_id: properties.device_id,
++        device_uuid: *uuid,
++        driver_version: properties.driver_version,
++        api_version: properties.api_version,
+         pipeline_cache_uuid: properties.pipeline_cache_uuid,
+         limits: properties.limits,
+         float16: floor.float16,
+@@ -3882,6 +3885,12 @@ impl GpuDevice<RtPlatform> for RtObj<RtDevice> {
+         identity_of(self)
+     }
+ 
++    /// The Vulkan device and driver identity, combined with this runtime's build identity by
++    /// PipelineAnswers::open so answers survive process restarts but not incompatible drivers.
++    fn pipeline_answers_identity(&self) -> Option<Vec<u8>> {
++        answers::pipeline_answers_identity(&self.facts)
++    }
++
+     /// Yes, as on the Vulkan platform: the graphics lane offers its pipelines' private state, and
+     /// rt's pipelines, once built, take it.
+     fn takes_private_render_state(&self) -> bool {
