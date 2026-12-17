@@ -207,3 +207,19 @@ identity before distributing APK; preserve existing installations and firmware.
 No firmware in source, Actions artifacts, caches or Releases. Publish signed APK
 and SHA256, changelog and benchmark summary to Releases when qualified. No secrets
 in files or logs. Do not enable costly recurring workflows by default.
+
+
+## Xcode-free Android candidate APK
+
+The upstream v0.10 release is a pinned guest-asset donor for validation only:
+tag commit e8f8d3c0f891f1e9f5610ba3733294df0a3aa63c, APK SHA-256
+fe09ed677e39ade857a7fcdc4a50fac3e3dc64bb1caf2463c54512341d35998c. Its
+wire-version-3 GPU bundle and companion guest assets match the current upstream
+source baseline. scripts/extract-upstream-apk-assets.py extracts only the
+required, whitelisted files and preserves their modes. The optional
+build_apk_candidate input in performance-preflight.yml combines those pinned
+assets with the newly cross-compiled Android GPU runtime and current app source,
+then produces a debug-signed APK. This bypasses the unavailable Xcode runner for
+performance testing; it is not a fully source-rebuilt guest bundle or a signed
+update to the upstream installation. Never install it over the user's existing
+app without explicit approval.

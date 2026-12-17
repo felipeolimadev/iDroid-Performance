@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: felipeolimadev <23639473+felipeolimadev@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 12:22:37 +0000
+Subject: [PATCH] vulkan: format pipeline answer identity signature
+
+Signed-off-by: felipeolimadev <23639473+felipeolimadev@users.noreply.github.com>
+---
+ crates/reims-vgpu-vulkan/src/rt_platform/answers.rs | 5 +----
+ 1 file changed, 1 insertion(+), 4 deletions(-)
+
+diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs b/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs
+index 226b1bb12f20b6ac7160d6c5daf39a04fbee7b89..8ea2a183c61186c73dd4bdd7d4d4db53d34ce5bf 100644
+--- a/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs
++++ b/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs
+@@ -247,10 +247,7 @@ pub fn registry_id(uuid: &[u8; vk::UUID_SIZE]) -> u64 {
+ /// Stable platform identity for pipeline reflection answers. PipelineAnswers::open adds the
+ /// host library build identity; this side includes the Vulkan device/driver, translator profile,
+ /// and all translator semantics, artifact-format and runtime version domains.
+-pub fn pipeline_answers_identity(
+-    facts: &Facts,
+-    profile_fingerprint: &[u8],
+-) -> Option<Vec<u8>> {
++pub fn pipeline_answers_identity(facts: &Facts, profile_fingerprint: &[u8]) -> Option<Vec<u8>> {
+     pipeline_answers_identity_for_versions(
+         facts,
+         profile_fingerprint,

@@ -4,6 +4,12 @@ name: Performance preflight
 
 on:
   workflow_dispatch:
+    inputs:
+      build_apk_candidate:
+        description: "Build a debug-signed APK using the pinned upstream v0.10 guest bundle (no Xcode)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -174,3 +180,96 @@ jobs:
             ~/.cargo/git
             work/src/reims-vgpu/target
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  android-apk-candidate:
+    name: Debug-signed APK candidate (pinned upstream guest assets)
+    if: inputs.build_apk_candidate
+    needs: android-gpu-runtime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/fwprep/go.mod
+          cache-dependency-path: tools/fwprep/go.sum
+      - name: Install Android SDK and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          NDK="$ANDROID_HOME/ndk/$NDK_VERSION"
+          [ -d "$NDK" ] || yes | "$SDKMANAGER" "ndk;$NDK_VERSION" >/dev/null
+          test -d "$NDK"
+          echo "ANDROID_NDK=$NDK" >> "$GITHUB_ENV"
+          JAR="$ANDROID_HOME/platforms/android-37.0/android.jar"
+          [ -f "$JAR" ] || yes | "$SDKMANAGER" "platforms;android-37.0" >/dev/null
+          test -f "$JAR"
+          command -v ninja >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q ninja-build; }
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          test -x "$BT/aapt2" && test -x "$BT/apksigner" && test -x "$BT/zipalign"
+      - uses: actions/download-artifact@v8
+        with:
+          name: idroid-gpu-android-arm64
+          path: .
+      - name: Verify and extract pinned upstream v0.10 guest assets
+        env:
+          EXPECTED_RELEASE_COMMIT: e8f8d3c0f891f1e9f5610ba3733294df0a3aa63c
+          EXPECTED_APK_SHA256: fe09ed677e39ade857a7fcdc4a50fac3e3dc64bb1caf2463c54512341d35998c
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG_COMMIT=$(git ls-remote https://github.com/tiann/iDroid.git 'refs/tags/v0.10^{}' | cut -f1)
+          test "$TAG_COMMIT" = "$EXPECTED_RELEASE_COMMIT"
+          mkdir -p "$RUNNER_TEMP/idroid-release"
+          APK="$RUNNER_TEMP/idroid-release/iDroid-v0.10.apk"
+          curl --fail --location --retry 3 \
+            https://github.com/tiann/iDroid/releases/download/v0.10/iDroid-v0.10.apk \
+            --output "$APK"
+          echo "$EXPECTED_APK_SHA256  $APK" | sha256sum --check -
+          python3 -m py_compile scripts/extract-upstream-apk-assets.py
+          python3 scripts/extract-upstream-apk-assets.py "$APK"
+          test -f build/gpu/host/bin/gpu-host
+          test -f build/gpu/host/lib/libreims_vgpu.so
+          test -f build/gpu/host/bin/reims-vgpu-compile
+      - name: Build ikernel
+        run: scripts/build.sh
+      - name: Build and verify performance APK candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p performance-results
+          export VERSION_NAME="0.10-perf-$(git rev-parse --short HEAD)"
+          export VERSION_CODE="$(git rev-list --count HEAD)"
+          scripts/build-apk.sh 2>&1 | tee build/apk.log
+          if grep '^build-apk.sh: no' build/apk.log; then
+            echo "The APK is missing one or more required components." >&2
+            exit 1
+          fi
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$BT/apksigner" verify --verbose build/apk/idroid.apk
+          "$BT/zipalign" -c 4 build/apk/idroid.apk
+          unzip -l build/apk/idroid.apk | grep -E 'lib/arm64-v8a/(libgpuhost.so|libreims_vgpu.so|libreims_vgpu_compile.so)'
+          for library in libgpuhost.so libreims_vgpu.so libreims_vgpu_compile.so; do
+            unzip -p build/apk/idroid.apk "lib/arm64-v8a/$library" > "$RUNNER_TEMP/$library"
+            readelf -h "$RUNNER_TEMP/$library" | grep 'Machine:.*AArch64'
+          done
+          readelf -d "$RUNNER_TEMP/libgpuhost.so" | grep -q 'libreims_vgpu.so'
+          sha256sum build/apk/idroid.apk | tee performance-results/idroid-performance-candidate.sha256
+          echo "::notice::Debug-signed candidate; it cannot update an APK signed with the upstream release key."
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: idroid-performance-candidate-apk
+          path: |
+            build/apk/idroid.apk
+            build/apk.log
+            performance-results/idroid-performance-candidate.sha256
+          retention-days: 14
+          if-no-files-found: warn

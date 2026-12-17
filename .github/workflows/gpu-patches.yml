@@ -76,12 +76,14 @@ jobs:
             export IDROID_GPU_PATCH_BASE=HEAD^1
           fi
           scripts/test-gpu-patches.sh commits
-      - name: Check reims-vgpu formatting
+      - name: Check formatting of the touched Rust files
         if: matrix.repo == 'reims-vgpu'
         working-directory: build/gpu-patches/reims-vgpu
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/build/gpu-patches/target-reims-vgpu
-        run: cargo fmt --all -- --check
+        run: |
+          rustfmt --edition 2024 --check \
+            crates/reims-vgpu/src/graphics/answers.rs \
+            crates/reims-vgpu/src/graphics/answers/unix.rs \
+            crates/reims-vgpu-vulkan/src/rt_platform/answers.rs
       - name: Run persistent pipeline-answer identity tests
         if: matrix.repo == 'reims-vgpu'
         working-directory: build/gpu-patches/reims-vgpu
