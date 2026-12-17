@@ -57,9 +57,10 @@ differs from R00. No universal speedup has been measured.
   portable parser is gpu/perf/logs.py; it keeps host round trips, host handler
   time, actual GPU execution, completion-delivery upper bounds and cumulative
   reims-vgpu degradation counters in separate records. It also decodes
-  Submit-message type IDs and persistent pipeline-answer cache hits/failures
-  from both the Vulkan runtime and GPU host. Cold/warm captures can therefore
-  distinguish answers loaded from a prior run from the host's seeded table.
+  Submit-message type IDs, persistent pipeline-answer cache hits/failures, render
+  reflection-record reads/stales, render translation and fragment-lowering time,
+  pipeline-library reuse, and runtime cache-write pressure. The parser keeps
+  kernel translation-cache hits separate from render reflection-cache hits.
   Run it with:
   python3 gpu/perf/logs.py logcat.txt --json profile.json
   or pipe adb logcat into it with '-' as the input path. Add new counters only
@@ -73,9 +74,12 @@ A single uncontrolled device capture (not a cross-device benchmark) reported:
   The union of intervals with any pipeline create waiting was 48.9 s; summed
   per-request reply latency was 55.2 s (overlapping requests).
 - 295 actual Vulkan pipelines created, with 48.6 s cumulative driver creation
-  time. Separately, 1,574 shader modules were translated in 35.9 s; 158 were
-  loaded from the translation cache. These counters are cumulative since process
-  start, not per-second rates.
+  time. Separately, 1,574 shader modules were translated in 35.9 s; 158 kernel
+  pipeline states were loaded from the translation cache. This is not a global
+  shader-cache hit rate: render reflection records have separate counters
+  (rt-render-records-read and rt-render-records-stale), which the first report
+  had not yet surfaced. These counters are cumulative since process start, not
+  per-second rates.
 - First-use waits: 12 unfinished-pipeline waits totalling 1.44 s (maximum 307 ms),
   and 3 variant waits totalling 1.55 s (maximum 760 ms).
 - The Vulkan pipeline cache peaked at 1.1 MiB, with no recorded replacement or
