@@ -22,6 +22,67 @@ CLIENT_CALLS = re.compile(
 METHOD = re.compile(
     rf"(?P<op>\d+)/(?P<selector>0x[0-9a-fA-F]+):(?P<count>\d+)x(?P<host_ms>{NUMBER})ms"
 )
+
+# Stable command IDs from the reims-vgpu wire ABI pinned by gpu/sources.lock.
+COMMAND_NAMES = {
+    513: "OBJECT_DESTROY",
+    514: "HEAP_CREATE",
+    515: "HEAP_OVER_HOST_MEMORY",
+    516: "BUFFER_CREATE",
+    517: "BUFFER_OVER_HOST_MEMORY",
+    518: "BUFFER_AT_OFFSET",
+    519: "TEXTURE_CREATE",
+    520: "TEXTURE_FROM_BUFFER",
+    521: "TEXTURE_FROM_IOSURFACE",
+    522: "SAMPLER_CREATE",
+    523: "DEPTH_STENCIL_CREATE",
+    524: "LIBRARY_CREATE",
+    525: "RENDER_PIPELINE_CREATE",
+    526: "COMPUTE_PIPELINE_CREATE",
+    527: "EVENT_CREATE",
+    528: "SHARED_EVENT_CREATE",
+    529: "FENCE_CREATE",
+    530: "LIBRARY_FROM_REGION",
+    531: "LIBRARY_LOOKUP",
+    532: "BUFFER_DID_MODIFY_RANGE",
+    533: "MANAGED_TEXTURE_CREATE",
+    534: "TEXTURE_REPLACE_REGION",
+    535: "TEXTURE_VIEW",
+    536: "HEAP_TEXTURE_SIZE_AND_ALIGN",
+    537: "ARGUMENT_LAYOUT",
+    538: "SHARED_EVENT_SET_VALUE",
+    539: "LINEAR_TEXTURE_FROM_BUFFER",
+    540: "BUFFER_OVER_SURFACE_PAGES",
+    541: "VIDEO_SESSION_CREATE",
+    542: "BUFFER_OVER_PAGES",
+    552: "ICB_CREATE",
+    553: "ICB_WRITE",
+    554: "HEAP_OVER_PAGES",
+    555: "BUFFER_MANAGED_AT_OFFSET",
+    556: "ICB_SLOTS",
+    557: "MANAGED_BUFFER_CREATE",
+    558: "MESH_RENDER_PIPELINE_CREATE",
+    559: "SHARED_EVENT_NAME",
+    560: "SHARED_EVENT_IMPORT",
+    561: "SHARED_EVENT_UNNAME",
+    562: "TEXTURE_DID_MODIFY_DATA",
+    563: "RATE_MAP_CREATE",
+    564: "RATE_MAP_RESET",
+    565: "RATE_MAP_QUERY",
+    566: "FUNCTION_HANDLE_CREATE",
+    567: "FUNCTION_TABLE_CREATE",
+    568: "FUNCTION_TABLE_SET",
+    569: "DYNAMIC_LIBRARY_CREATE",
+    570: "ICB_SLOTS_IN_PAGES",
+    571: "BUFFER_ESCAPED",
+    572: "HEAP_OVER_POOL",
+    573: "PAGES_BUFFER_ADDRESS",
+    574: "SHARED_TEXTURE_CREATE",
+    575: "SHARED_TEXTURE_NAME",
+    576: "SHARED_TEXTURE_IMPORT",
+    577: "SHARED_TEXTURE_UNNAME",
+}
+SUBMIT_TYPE = re.compile(r"(?P<type>\d+):(?P<count>\d+)")
 GPU_EXECUTION = re.compile(
     rf"the GPU: (?P<client>.+?): (?P<buffers>\d+) command buffers in (?P<window_s>{NUMBER}) s, "
     rf"(?P<gpu_ms>{NUMBER}) ms of the GPU's time \(longest (?P<longest_ms>{NUMBER})\); "
@@ -35,6 +96,11 @@ DELIVERY = re.compile(
     rf"p50 (?P<p50>\d+) ms, p95 (?P<p95>\d+) ms, p99 (?P<p99>\d+) ms, "
     rf"max (?P<max>\d+) ms, mean (?P<mean>\d+) ms"
 )
+
+DEGRADATION_COUNTS = re.compile(
+    r"(?P<timestamp>\d{4}-\d\d-\d\dT\S+) reims-vgpu: degradation counts: (?P<metrics>.*)"
+)
+DEGRADATION_METRIC = re.compile(r"(?P<name>[a-z0-9][a-z0-9-]*) (?P<value>\d+)")
 
 
 def _numbers(match, integer=()):
@@ -63,6 +129,7 @@ def parse(lines):
         "client_calls": [],
         "gpu_execution": [],
         "completion_delivery": [],
+        "degradation_counts": [],
     }
     for raw in lines:
         line = raw.strip()
@@ -87,6 +154,19 @@ def parse(lines):
                     )
                     item["wait_only"] = wait_only
                     record["methods"].append(item)
+            submit_text = ""
+            if "submits by type" in details:
+                submit_text = details.split("submits by type", 1)[1].split(
+                    "asleep for completions:", 1
+                )[0]
+            record["submits_by_type"] = []
+            for item in SUBMIT_TYPE.finditer(submit_text):
+                command_type = int(item.group("type"))
+                record["submits_by_type"].append({
+                    "type": command_type,
+                    "name": COMMAND_NAMES.get(command_type, "UNKNOWN"),
+                    "count": int(item.group("count")),
+                })
             result["client_calls"].append(record)
             continue
 
@@ -100,6 +180,18 @@ def parse(lines):
             record = _numbers(match)
             record["is_upper_bound"] = True
             result["completion_delivery"].append(record)
+            continue
+
+        match = DEGRADATION_COUNTS.search(line)
+        if match:
+            metrics = {
+                item.group("name"): int(item.group("value"))
+                for item in DEGRADATION_METRIC.finditer(match.group("metrics"))
+            }
+            result["degradation_counts"].append({
+                "timestamp": match.group("timestamp"),
+                "metrics": metrics,
+            })
 
     return result
 
@@ -128,6 +220,11 @@ def format_report(data):
                     f"    op {method['op']} selector 0x{method['selector']:x}: "
                     f"{method['count']} calls, {method['host_ms']:.1f} ms ({kind})"
                 )
+            if r["submits_by_type"]:
+                types = ", ".join(
+                    f"{item['name']}={item['count']}" for item in r["submits_by_type"]
+                )
+                lines.append(f"    submitted message types: {types}")
     if data["gpu_execution"]:
         lines.append("Actual GPU execution:")
         for r in data["gpu_execution"]:
@@ -143,6 +240,52 @@ def format_report(data):
                 f"  {r['client']}: p50 {r['p50']} ms, p95 {r['p95']} ms, "
                 f"p99 {r['p99']} ms, max {r['max']} ms, mean {r['mean']} ms"
             )
+    if data["degradation_counts"]:
+        latest = data["degradation_counts"][-1]["metrics"]
+        lines.append("Pipeline and shader work (cumulative since process start):")
+        replies = latest.get("pipeline-create-replies", 0)
+        slow = latest.get("pipeline-create-replies-over-16ms", 0)
+        max_reply = latest.get("pipeline-create-reply-max-ns", 0) / 1_000_000
+        waiting = latest.get("pipeline-create-waiting-ns", 0) / 1_000_000_000
+        lines.append(
+            f"  {replies} pipeline replies; {slow} took at least 16 ms "
+            f"({(slow * 100 / replies):.1f}% when replies exist); max {max_reply:.1f} ms; "
+            f"pipeline-wait union {waiting:.2f} s"
+            if replies else "  no pipeline-create replies recorded"
+        )
+        pipelines = latest.get("rt-pipelines-created", 0)
+        create_ms = latest.get("rt-pipeline-creation-ns", 0) / 1_000_000
+        translations = latest.get("rt-translations", 0)
+        loaded = latest.get("rt-translations-loaded", 0)
+        translate_ms = latest.get("rt-translation-ns", 0) / 1_000_000
+        lines.append(
+            f"  {pipelines} Vulkan pipelines created; {create_ms:.1f} ms in driver creation "
+            f"({create_ms / pipelines:.1f} ms each when nonzero)"
+            if pipelines else "  no Vulkan pipelines created"
+        )
+        lines.append(
+            f"  {translations} shader modules translated; {loaded} loaded from cache; "
+            f"{translate_ms:.1f} ms translation time"
+        )
+        unfinished = latest.get("rt-first-use-unfinished-waits", 0)
+        unfinished_ms = latest.get("rt-first-use-unfinished-wait-ns", 0) / 1_000_000
+        unfinished_max = latest.get("rt-first-use-unfinished-wait-max-ns", 0) / 1_000_000
+        variant = latest.get("rt-first-use-variant-waits", 0)
+        variant_ms = latest.get("rt-first-use-variant-wait-ns", 0) / 1_000_000
+        variant_max = latest.get("rt-first-use-variant-wait-max-ns", 0) / 1_000_000
+        if unfinished or variant:
+            lines.append(
+                f"  first-use waits: {unfinished} unfinished ({unfinished_ms:.1f} ms total, "
+                f"{unfinished_max:.1f} ms max); {variant} variant ({variant_ms:.1f} ms total, "
+                f"{variant_max:.1f} ms max)"
+            )
+        cache_bytes = latest.get("rt-pipeline-cache-bytes-most", 0)
+        cache_replaced = latest.get("rt-pipeline-caches-replaced", 0)
+        cache_skipped = latest.get("rt-pipeline-cache-writes-skipped", 0)
+        lines.append(
+            f"  VkPipelineCache peak observed: {cache_bytes / 1024:.1f} KiB; "
+            f"{cache_replaced} replacements, {cache_skipped} over-cap writes skipped"
+        )
     total = sum(len(records) for records in data.values())
     if not total:
         lines.append("No recognized iDroid GPU profiling records.")

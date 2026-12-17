@@ -8,13 +8,23 @@ SAMPLE = [
     "D/IDroid: gpu calls: 19 in 1000 ms took 409.4 ms (longest 55.0); "
     "of them 19 creates and destroys, 409.4 ms; host pid 100, longest selector 0x105, 0 failed",
     "D/IDroid: calls: backboardd: 19 in 1.00 s, 409.4 ms here; "
-    "1/0x105:19x409.4ms; asleep for completions: 1/0x107:1x8.0ms",
+    "1/0x105:19x409.4ms; submits by type 525:11 529:2 531:6; "
+    "asleep for completions: 1/0x107:1x8.0ms",
     "D/IDroid: the GPU: backboardd: 4 command buffers in 1.00 s, 84.8 ms of the GPU's time "
     "(longest 16.0); posted 19 (512 KiB): 3 render passes, 10 draws, 2 blit and "
     "0 compute encoders, 0 dispatches",
     "D/IDroid: delivery (an upper bound: a buffer split between encoders counts its later parts): "
     "backboardd: 4 completions over a 1.00 s window, the GPU ran 84.8 ms of them, each seen this "
     "long after the GPU ended it: p50 1 ms, p95 4 ms, p99 4 ms, max 55 ms, mean 5 ms",
+    "2026-12-16T21:51:28.892740Z reims-vgpu: degradation counts: "
+    "pipeline-create-replies 8462, pipeline-create-replies-over-16ms 656, "
+    "pipeline-create-reply-max-ns 670349307, pipeline-create-waiting-ns 48890677681, "
+    "rt-pipelines-created 295, rt-pipeline-creation-ns 48642575221, "
+    "rt-translations 1574, rt-translations-loaded 158, rt-translation-ns 35918179310, "
+    "rt-first-use-unfinished-waits 12, rt-first-use-unfinished-wait-ns 1439183152, "
+    "rt-first-use-unfinished-wait-max-ns 307165923, rt-first-use-variant-waits 3, "
+    "rt-first-use-variant-wait-ns 1548736538, rt-first-use-variant-wait-max-ns 760418846, "
+    "rt-pipeline-cache-bytes-most 1146624",
 ]
 
 
@@ -26,9 +36,21 @@ class GpuLogTests(unittest.TestCase):
         self.assertEqual(data["kernel_gpu_calls"][0]["lifecycle_count"], 19)
         self.assertEqual(data["client_calls"][0]["methods"][0]["kind"], "object_lifecycle")
         self.assertEqual(data["client_calls"][0]["methods"][1]["kind"], "completion_wait")
+        self.assertEqual(
+            data["client_calls"][0]["submits_by_type"],
+            [
+                {"type": 525, "name": "RENDER_PIPELINE_CREATE", "count": 11},
+                {"type": 529, "name": "FENCE_CREATE", "count": 2},
+                {"type": 531, "name": "LIBRARY_LOOKUP", "count": 6},
+            ],
+        )
         self.assertEqual(data["gpu_execution"][0]["gpu_ms"], 84.8)
         self.assertEqual(data["completion_delivery"][0]["p95"], 4)
         self.assertTrue(data["completion_delivery"][0]["is_upper_bound"])
+        self.assertEqual(len(data["degradation_counts"]), 1)
+        metrics = data["degradation_counts"][0]["metrics"]
+        self.assertEqual(metrics["rt-pipelines-created"], 295)
+        self.assertEqual(metrics["pipeline-create-replies-over-16ms"], 656)
 
     def test_report_does_not_call_object_lifecycle_time_gpu_time(self):
         report = format_report(parse(SAMPLE))
@@ -36,6 +58,14 @@ class GpuLogTests(unittest.TestCase):
         self.assertIn("84.8 ms GPU time", report)
         self.assertIn("do not add them", report)
         self.assertNotIn("409.4 ms GPU time", report)
+
+    def test_report_separates_pipeline_creation_and_first_use_waits(self):
+        report = format_report(parse(SAMPLE))
+        self.assertIn("295 Vulkan pipelines created", report)
+        self.assertIn("656 took at least 16 ms", report)
+        self.assertIn("12 unfinished", report)
+        self.assertIn("760.4 ms max", report)
+        self.assertIn("1119.8 KiB", report)
 
     def test_ignores_unrelated_lines(self):
         data = parse(["I/ActivityManager: Start proc 123", "plain text"])

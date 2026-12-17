@@ -55,12 +55,45 @@ differs from R00. No universal speedup has been measured.
   modes and should be used only for short, targeted captures because they add work.
 - P1 should first normalize and correlate these existing measurements. The
   portable parser is gpu/perf/logs.py; it keeps host round trips, host handler
-  time, actual GPU execution and completion-delivery upper bounds in separate
-  records. Run it with:
+  time, actual GPU execution, completion-delivery upper bounds and cumulative
+  reims-vgpu degradation counters in separate records. It also decodes
+  Submit-message type IDs from the pinned wire ABI. Run it with:
   python3 gpu/perf/logs.py logcat.txt --json profile.json
   or pipe adb logcat into it with '-' as the input path. Add new counters only
   where an identified stage is currently unobservable; normal runs must not gain
   per-call clocks, allocations or contended locks merely for profiling.
+
+## Pipeline-cost evidence and next hypothesis
+
+A single uncontrolled device capture (not a cross-device benchmark) reported:
+- 8,462 pipeline-create replies; 656 (7.8%) took at least 16 ms; maximum 670 ms.
+  The union of intervals with any pipeline create waiting was 48.9 s; summed
+  per-request reply latency was 55.2 s (overlapping requests).
+- 295 actual Vulkan pipelines created, with 48.6 s cumulative driver creation
+  time. Separately, 1,574 shader modules were translated in 35.9 s; 158 were
+  loaded from the translation cache. These counters are cumulative since process
+  start, not per-second rates.
+- First-use waits: 12 unfinished-pipeline waits totalling 1.44 s (maximum 307 ms),
+  and 3 variant waits totalling 1.55 s (maximum 760 ms).
+- The Vulkan pipeline cache peaked at 1.1 MiB, with no recorded replacement or
+  over-cap write. Do not increase cache capacity based on this capture.
+- 8,276 COMPUTE_PIPELINE_CREATE submit messages are requests, not 8,276 unique
+  Vulkan compilations. The runtime created 295 Vulkan pipelines in the same
+  session; request count and actual pipeline creation must remain distinct.
+
+There are three separate caches: translated shader modules, Vulkan driver
+pipeline binaries, and Metal pipeline-answer/reflection data. The Vulkan
+GpuDevice implementation currently inherits pipeline_answers_identity()'s
+default None. PipelineAnswers::open persists answers only when both a stable
+platform identity and the runtime build identity exist, so the Vulkan path keeps
+these answers in memory only. The gpu-host log reported zero answers from earlier
+runs. This is a concrete cross-run cache opportunity, distinct from the Vulkan
+driver cache. Implement a versioned identity from full device UUID,
+pipelineCacheUUID, vendor/device IDs, driver version and API version; refuse
+persistence when stable UUIDs are unavailable. The runtime build identity already
+invalidates answers when the host artifact changes. This cache stores reflection
+answers, not compiled VkPipeline binaries, so do not promise it removes driver
+compilation or first-use waits. Measure cold and warm runs before and after.
 
 ## Work queue
 

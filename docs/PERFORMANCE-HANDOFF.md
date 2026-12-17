@@ -87,3 +87,29 @@ Next: capture a controlled reference workload, use the parser to separate stages
 and create the guest benchmark path. The iOS SDK probe is still queued on
 macos-latest; this is a separate build/benchmark dependency, not a Linux test
 failure. No runtime performance change has been made yet.
+
+R06/R07: extended gpu/perf/logs.py to parse Submit message type counts and
+cumulative reims-vgpu degradation counters; 17/17 gpu/perf tests pass. A single
+uncontrolled device capture reported 8,462 pipeline-create replies (656 >=16ms,
+670ms max), 295 actual Vulkan pipelines created in 48.6s cumulative driver time,
+1,574 shader translations in 35.9s (158 loaded from cache), 12 first-use
+unfinished waits (1.44s total, 307ms max), and 3 first-use variant waits (1.55s
+total, 760ms max). VkPipelineCache peaked at 1.1MiB with no cap/replacement
+events. 8,276 COMPUTE_PIPELINE_CREATE messages are requests, not unique Vulkan
+pipeline compilations. These are cumulative counters from one uncontrolled
+session, not universal benchmark results.
+
+R08 source finding: GpuDevice::pipeline_answers_identity defaults to None in
+core/platform/device.rs, and rt_platform::RtDevice does not override it.
+PipelineAnswers::open persists reflection answers only when a stable platform
+identity and runtime build identity are both available. Therefore the Vulkan
+backend currently has no cross-run pipeline-answer cache; gpu-host reported
+zero answers from earlier runs. The next implementation should return a
+versioned, conservative identity from device UUID, pipelineCacheUUID,
+vendor/device IDs, driver version and API version, only when both UUIDs are
+nonzero. library_build() already supplies the runtime artifact/build identity.
+This cache is reflection answers, not the driver's compiled VkPipeline cache.
+Add identity mismatch tests and run the GPU patch-series workflow. Then compare
+cold/warm runs before claiming a gain. A second physical-device launch was not
+forced because ChatGPT was foreground on the connected phone; avoid interrupting
+the user's active app for a warm-cache experiment.
