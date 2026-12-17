@@ -223,3 +223,26 @@ then produces a debug-signed APK. This bypasses the unavailable Xcode runner for
 performance testing; it is not a fully source-rebuilt guest bundle or a signed
 update to the upstream installation. Never install it over the user's existing
 app without explicit approval.
+
+
+## Cross-device acceptance matrix
+
+The Poco capture is a diagnostic baseline, not the optimization target. The
+Android runtime is built for generic aarch64-linux-android and must not gain
+model-specific tuning. Validate by runtime capabilities and representative
+driver families:
+
+- Mali with the platform Vulkan driver.
+- Adreno with the platform driver and, where supported, Turnip.
+- A lower-memory ARM64 device to expose cache and allocation pressure.
+- PowerVR or another Vulkan implementation when a test device is available.
+
+For each device, use the same reproducible scene/workload and collect at least
+three cold and three warm runs. Compare medians and p95/p99, not a single best
+run. Record pipeline-answer cache loads/seeds, Vulkan pipeline creation and
+first-use waits, shader translation/cache hits, shared-memory flush/invalidate
+counts and time, frame gaps/delivery, and memory high-water marks. Confirm that
+a driver/runtime update invalidates incompatible caches and that different
+device UUIDs never share answers. Accept an optimization only when it preserves
+correctness and improves the same workload across more than one GPU family
+without unbounded memory or disk growth.

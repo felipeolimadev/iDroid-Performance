@@ -226,6 +226,9 @@ jobs:
         run: |
           set -euo pipefail
           TAG_COMMIT=$(git ls-remote https://github.com/tiann/iDroid.git 'refs/tags/v0.10^{}' | cut -f1)
+          if [ -z "$TAG_COMMIT" ]; then
+            TAG_COMMIT=$(git ls-remote https://github.com/tiann/iDroid.git 'refs/tags/v0.10' | cut -f1)
+          fi
           test "$TAG_COMMIT" = "$EXPECTED_RELEASE_COMMIT"
           mkdir -p "$RUNNER_TEMP/idroid-release"
           APK="$RUNNER_TEMP/idroid-release/iDroid-v0.10.apk"
