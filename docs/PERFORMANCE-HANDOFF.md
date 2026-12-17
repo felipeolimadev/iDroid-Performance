@@ -1,6 +1,6 @@
 # iDroid Performance — Continue protocol
 
-Current phase: P1 / controlled cold-warm pipeline-answer cache validation. Latest fork main: 66532803f0c48fe0ac2c4ef05f959bf4592a786c. The portable preflight passed on this commit (19 parser tests, x64 host build/tests and ARM64 correctness). The reims-vgpu patch series passed; metal2vulkan compilation and the macOS iOS-SDK probe were still running/queued at the last check. No APK has been rebuilt or installed, no cold/warm device comparison has been captured, and no performance gain is claimed. SentinelX and the connected device were offline at the last check; resume device work when they reconnect.
+Current phase: P1 / controlled cold-warm pipeline-answer cache validation. Portable preflight passed (19 parser tests, x64 host build/tests and ARM64 correctness); both GPU patch series passed; the lightweight parser workflow passed 19/19 tests. The iOS SDK probe remains queued on macos-latest. No APK has been rebuilt or installed, no cold/warm device comparison has been captured, and no performance gain is claimed. SentinelX and the connected device were offline at the last check; resume device work when they reconnect.
 Repository: felipeolimadev/iDroid-Performance; upstream: tiann/iDroid.
 Authorized branch: main only. No additional branches without Felipe's express
 authorization. No pushes to upstream. Public fork of public GPL project.
@@ -122,8 +122,7 @@ vendor/device IDs, driver version and Vulkan API version. It returns None if
 either UUID is zero, avoiding unsafe cross-device/driver reuse. PipelineAnswers
 continues to combine this platform identity with the host runtime build identity.
 Added tests for identity changes and missing UUID fallback. The source working
-copy matches the exported patch series. cargo fmt/test are running; GPU patch
-workflow validation is next. No runtime performance gain is claimed until
+copy matches the exported patch series. the GPU patch workflow compiled the complete reims-vgpu series, including this identity patch. No runtime performance gain is claimed until
 cold/warm device measurements verify it.
 
 R10: merged the nine upstream commits through tiann/iDroid fab2805 into the
@@ -134,9 +133,9 @@ ordered track_timer helper. The upstream IPC receive-port accounting and
 notification fixes, app/file metadata changes, fwprep launch-event handling,
 and metallib AIR reflection patch are retained. Performance preflight passed
 on the merge commit, including x64 host tests/build and ARM64 correctness.
-The reims-vgpu patch-series compile passed on that merge; metal2vulkan was
-still compiling at the last check. The iOS SDK probe on macos-latest remained
-queued. No APK/device install was attempted.
+Both reims-vgpu and metal2vulkan patch-series compilation passed in GPU
+patches run 50038325124. The iOS SDK probe on macos-latest remains queued.
+No APK/device install was attempted.
 
 
 R11: extended gpu/perf/logs.py to extract both levels of the pipeline reflection
@@ -150,3 +149,18 @@ tests and ARM64 correctness. Next: capture two launches of the same workload
 with the new build and compare prior-run answer counts, first-use waits,
 translation counts, and driver pipeline creation. Keep cache data scoped by
 device/driver/runtime identity; never share across incompatible devices.
+
+R12: audited the pinned reims-vgpu metric definitions. rt-translations-loaded
+counts kernel pipeline states loaded from the cache; render reflection-record
+hits and stale records are separate counters (rt-render-records-read/stale).
+Render translation time and fragment lowerings also have separate counters.
+Extended gpu/perf/logs.py to report those separately, plus render pipeline-library
+reuse and runtime cache-write pressure. Updated the regression fixture and
+added .github/workflows/perf-parser-tests.yml, a lightweight push/PR workflow
+that runs only parser tests and syntax/CLI checks when gpu/perf changes.
+The workflow passed 19/19 tests and syntax/CLI checks in run 50040173975.
+This is instrumentation and CI only, not a runtime performance change. Next:
+capture matched cold/warm launches with a newly built APK and compare render
+record reads/stales, kernel translation loads, first-use waits, pipeline
+creation and cache-write pressure. Do not infer a cache hit rate from
+rt-translations-loaded alone.
