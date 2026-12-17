@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Fast, dependency-free regression checks for the portable GPU log parser.
+name: GPU parser tests
+
+on:
+  push:
+    branches: [main, 'ci/**']
+    paths:
+      - 'gpu/perf/**'
+      - '.github/workflows/perf-parser-tests.yml'
+  pull_request:
+    paths:
+      - 'gpu/perf/**'
+      - '.github/workflows/perf-parser-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run parser regression suite
+        run: python3 -m unittest discover -s gpu/perf -v
+      - name: Check Python syntax and CLI
+        run: |
+          python3 -m py_compile gpu/perf/logs.py gpu/perf/test_logs.py
+          python3 gpu/perf/logs.py --help >/dev/null
