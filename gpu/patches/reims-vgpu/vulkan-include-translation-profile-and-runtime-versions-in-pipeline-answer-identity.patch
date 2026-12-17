@@ -15,7 +15,7 @@ diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs b/crates/reims-
 +use metal2vulkan::cache::{ARTIFACT_FORMAT_VERSION, RUNTIME_VERSION, SEMANTICS_VERSION};
  
  use crate::core::platform::caps::{
-@@ -243,25 +243,49 @@ pub fn registry_id(uuid: &[u8; vk::UUID_SIZE]) -> u64 {
+@@ -243,26 +244,50 @@ pub fn registry_id(uuid: &[u8; vk::UUID_SIZE]) -> u64 {
      word(low) ^ word(high)
  }
  
@@ -81,6 +81,7 @@ diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs b/crates/reims-
 +    identity.extend_from_slice(&runtime_version.to_le_bytes());
 +    Some(identity)
 +}
+ 
  /// `maxArgumentBufferSamplerCount`: the indices of rt's sampler class, each of which a sampler
  /// state an argument buffer names takes.
  fn sampler_count() -> u64 {
