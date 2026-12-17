@@ -1,6 +1,6 @@
 # iDroid Performance — Continue protocol
 
-Current phase: R01 / P0, CI preflight dispatched after commit.
+Current phase: P1 / controlled cold-warm pipeline-answer cache validation. Latest fork main: 66532803f0c48fe0ac2c4ef05f959bf4592a786c. The portable preflight passed on this commit (19 parser tests, x64 host build/tests and ARM64 correctness). The reims-vgpu patch series passed; metal2vulkan compilation and the macOS iOS-SDK probe were still running/queued at the last check. No APK has been rebuilt or installed, no cold/warm device comparison has been captured, and no performance gain is claimed. SentinelX and the connected device were offline at the last check; resume device work when they reconnect.
 Repository: felipeolimadev/iDroid-Performance; upstream: tiann/iDroid.
 Authorized branch: main only. No additional branches without Felipe's express
 authorization. No pushes to upstream. Public fork of public GPL project.
@@ -126,13 +126,27 @@ copy matches the exported patch series. cargo fmt/test are running; GPU patch
 workflow validation is next. No runtime performance gain is claimed until
 cold/warm device measurements verify it.
 
+R10: merged the nine upstream commits through tiann/iDroid fab2805 into the
+fork (merge commit 82e4b8f87ae1ca9e49f406e8878d5b60a1c6e6e8), preserving the
+local timer-ordering fix and the new GPU cache patch. Resolved the IPC timer
+overlap by retaining upstream's recv_task == current-task guard and using the
+ordered track_timer helper. The upstream IPC receive-port accounting and
+notification fixes, app/file metadata changes, fwprep launch-event handling,
+and metallib AIR reflection patch are retained. Performance preflight passed
+on the merge commit, including x64 host tests/build and ARM64 correctness.
+The reims-vgpu patch-series compile passed on that merge; metal2vulkan was
+still compiling at the last check. The iOS SDK probe on macos-latest remained
+queued. No APK/device install was attempted.
+
+
 R11: extended gpu/perf/logs.py to extract both levels of the pipeline reflection
 answer cache: Rust store reads (kept pipeline answers: N of earlier runs...)
 and host seed counts (pipeline answers: N from earlier runs, M kept). It also
 reports partial seeding failures and non-writable store warnings. This closes the
 measurement gap needed for the cold/warm persistence experiment; it does not
-claim a performance win. Regression suite now passes 19/19 tests. Re-run the
-preflight after this parser change, then capture two launches of the same
-workload with the new build and compare prior-run answer counts, first-use waits,
+claim a performance win. Regression suite passes 19/19 tests. Performance
+preflight on commit 6653280 passed, including the parser suite, x64 host build/
+tests and ARM64 correctness. Next: capture two launches of the same workload
+with the new build and compare prior-run answer counts, first-use waits,
 translation counts, and driver pipeline creation. Keep cache data scoped by
 device/driver/runtime identity; never share across incompatible devices.
