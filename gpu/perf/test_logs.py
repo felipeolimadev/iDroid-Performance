@@ -36,7 +36,11 @@ SAMPLE = [
     "rt-libraries-made 20, rt-cache-bytes-written 123456, rt-cache-writes-dropped 2, "
     "rt-pipeline-caches-replaced 0, rt-pipeline-cache-writes-skipped 0, "
     "rt-pipeline-cache-looks-skipped 1, rt-creations-before-seed 3, "
-    "rt-pipeline-cache-bytes-most 1146624",
+    "rt-pipeline-cache-bytes-most 1146624, "
+    "rt-private-pool-bytes-most-at-take 369098752, "
+    "rt-texture-block-held-bytes-most 134217728, rt-private-take-bytes-most 52428800, "
+    "rt-host-bytes-most 83886080, rt-copied-live-most-kib 17664, "
+    "rt-shared-flushed-bytes 1178623232",
 ]
 
 
@@ -87,6 +91,17 @@ class GpuLogTests(unittest.TestCase):
         self.assertIn("front libraries 10 made/5 reused", report)
         self.assertIn("runtime cache writes: 120.6 KiB; 2 writes dropped", report)
         self.assertIn("3 Vulkan pipeline creations preceded cache seeding", report)
+
+    def test_report_separates_memory_peaks_and_cumulative_flushes(self):
+        report = format_report(parse(SAMPLE))
+        self.assertIn("Private pool at take high-water: 352.00 MiB", report)
+        self.assertIn("Texture blocks held peak: 128.00 MiB", report)
+        self.assertIn("Private blocks taken peak: 50.00 MiB", report)
+        self.assertIn("Runtime host memory peak: 80.00 MiB", report)
+        self.assertIn("Live copied buffers peak: 17.25 MiB", report)
+        self.assertIn("Shared memory flushed (cumulative): 1124.02 MiB", report)
+        self.assertIn("different scopes; do not sum", report)
+        self.assertIn("can miss a texture-only peak", report)
 
     def test_pipeline_answer_cache_hit_and_failure_reporting(self):
         data = parse(SAMPLE)

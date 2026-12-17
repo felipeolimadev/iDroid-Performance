@@ -381,6 +381,28 @@ def format_report(data):
         before_seed = latest.get("rt-creations-before-seed", 0)
         if before_seed:
             lines.append(f"  {before_seed} Vulkan pipeline creations preceded cache seeding")
+        memory = [
+            ("rt-private-pool-bytes-most-at-take", "Private pool at take high-water", 1024 * 1024),
+            ("rt-texture-block-held-bytes-most", "Texture blocks held peak", 1024 * 1024),
+            ("rt-private-take-bytes-most", "Private blocks taken peak", 1024 * 1024),
+            ("rt-host-bytes-most", "Runtime host memory peak", 1024 * 1024),
+            ("rt-copied-live-most-kib", "Live copied buffers peak", 1024),
+            ("rt-shared-flushed-bytes", "Shared memory flushed (cumulative)", 1024 * 1024),
+        ]
+        present_memory = [
+            (label, latest[key] / divisor)
+            for key, label, divisor in memory
+            if latest.get(key, 0)
+        ]
+        if present_memory:
+            lines.append("Memory and residency (different scopes; do not sum):")
+            for label, mib in present_memory:
+                lines.append(f"  {label}: {mib:.2f} MiB")
+            if "rt-private-pool-bytes-most-at-take" in latest:
+                lines.append(
+                    "  note: Private-pool-at-take is sampled after Private-block takes; "
+                    "it can miss a texture-only peak between takes"
+                )
     total = sum(len(records) for records in data.values())
     if not total:
         lines.append("No recognized iDroid GPU profiling records.")

@@ -59,8 +59,11 @@ differs from R00. No universal speedup has been measured.
   reims-vgpu degradation counters in separate records. It also decodes
   Submit-message type IDs, persistent pipeline-answer cache hits/failures, render
   reflection-record reads/stales, render translation and fragment-lowering time,
-  pipeline-library reuse, and runtime cache-write pressure. The parser keeps
-  kernel translation-cache hits separate from render reflection-cache hits.
+  pipeline-library reuse, runtime cache-write pressure, and memory/residency
+  high-water marks plus cumulative shared-memory flush bytes. It labels these
+  counters as separate scopes and never adds overlapping memory gauges. The
+  parser keeps kernel translation-cache hits separate from render
+  reflection-cache hits.
   Run it with:
   python3 gpu/perf/logs.py logcat.txt --json profile.json
   or pipe adb logcat into it with '-' as the input path. Add new counters only
@@ -120,6 +123,15 @@ creation time, and first-use waits. A single old-device capture had no nonzero
 creations-before-seed counter and showed 295 Vulkan pipelines / 48.6 s cumulative
 driver creation, but it predates the new persistent reflection identity and is
 not a valid before/after result.
+
+The same single capture's memory counters were: Private pool at take high-water
+352 MiB, texture blocks held 128 MiB, Private blocks taken 50 MiB, runtime host
+memory 80 MiB, live copied buffers 17.25 MiB, and 1,124.02 MiB of cumulative
+Shared-memory flushes. These values have different scopes and sampling windows;
+they are not additive and are not process RSS. The Private-pool-at-take metric
+is sampled after Private-block takes and can miss a texture-only peak between
+takes. This is a diagnostic baseline from one workload, not a device-specific
+budget or a reason to tune the system only for that phone.
 
 ## Work queue
 
