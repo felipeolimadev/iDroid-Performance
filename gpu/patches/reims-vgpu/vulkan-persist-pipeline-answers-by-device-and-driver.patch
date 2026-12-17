@@ -108,10 +108,10 @@ index 99d603cac0193a330a4b22f335d59ec74eb81dba..eb653fb9011013af146aeadcec36e539
      /// which rt makes none, the flags Metal's but the Vulkan platform's own, the primitive types
      /// the five public ones rt draws, and the heap buffer query answers rt's of the page.
 diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/device.rs b/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
-index e38fb30b487ed4e782918630cf5312b85522770b..e8834cf9059d6fcd67406d5870eeca7cac475bec 100644
+index 1c8a4e667580b1aa91d49b1d470aab889920eeaa..bb52edfef8aa5e7a94e766132b88a5b8ac22cdf6 100644
 --- a/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
 +++ b/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
-@@ -3008,6 +3008,9 @@ fn facts(
+@@ -3016,6 +3016,9 @@ fn facts(
          registry_id: answers::registry_id(uuid),
          vendor_id: properties.vendor_id,
          device_id: properties.device_id,
@@ -121,7 +121,7 @@ index e38fb30b487ed4e782918630cf5312b85522770b..e8834cf9059d6fcd67406d5870eeca7c
          pipeline_cache_uuid: properties.pipeline_cache_uuid,
          limits: properties.limits,
          float16: floor.float16,
-@@ -3882,6 +3885,12 @@ impl GpuDevice<RtPlatform> for RtObj<RtDevice> {
+@@ -3890,6 +3893,12 @@ impl GpuDevice<RtPlatform> for RtObj<RtDevice> {
          identity_of(self)
      }
  

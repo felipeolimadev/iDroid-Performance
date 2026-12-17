@@ -199,7 +199,7 @@ int main() {
   ch.flags = 0x49;  // EV_ADD | EV_DISABLE | EV_RECEIPT
   ch.data = 5;      // 5 ms
   auto added_timer = kevent::kevent(ctx, 369, args);
-  check(!added_timer.err && added_timer.v0 == 1 && out.flags == 0x4000 && !out.data, "disabled timer added");
+  check(!added_timer.err && added_timer.v0 == 1 && out.flags == (ch.flags | 0x4000) && !out.data, "disabled timer added");
   sleep_ms(100);
   const uint64_t parked = total_other_thread_vcs();
   sleep_ms(200);
@@ -213,7 +213,7 @@ int main() {
   args[2] = 1;
   ch.flags = 0x42;  // EV_DELETE | EV_RECEIPT
   auto deleted_timer = kevent::kevent(ctx, 369, args);
-  check(!deleted_timer.err && deleted_timer.v0 == 1 && out.flags == 0x4000 && !out.data, "timer deleted");
+  check(!deleted_timer.err && deleted_timer.v0 == 1 && out.flags == (ch.flags | 0x4000) && !out.data, "timer deleted");
 
   // The kevent_qos (72-byte) path must return the same EV_RECEIPT shape as kevent64.
   KeventQos qos_change{};
@@ -225,12 +225,12 @@ int main() {
   uint64_t qos_args[8] = {kq, reinterpret_cast<uint64_t>(&qos_change), 1,
                           reinterpret_cast<uint64_t>(&qos_out), 1, 0, 0, 0};
   auto qos_added = kevent::kevent(ctx, 374, qos_args);
-  check(!qos_added.err && qos_added.v0 == 1 && qos_out.flags == 0x4000 && !qos_out.data,
-        "kevent_qos EV_RECEIPT clears change flags");
+  check(!qos_added.err && qos_added.v0 == 1 && qos_out.flags == (qos_change.flags | 0x4000) && !qos_out.data,
+        "kevent_qos EV_RECEIPT preserves change flags");
   qos_change.flags = 0x42; // EV_DELETE | EV_RECEIPT
   auto qos_deleted = kevent::kevent(ctx, 374, qos_args);
-  check(!qos_deleted.err && qos_deleted.v0 == 1 && qos_out.flags == 0x4000 && !qos_out.data,
-        "kevent_qos delete receipt clears change flags");
+  check(!qos_deleted.err && qos_deleted.v0 == 1 && qos_out.flags == (qos_change.flags | 0x4000) && !qos_out.data,
+        "kevent_qos delete receipt preserves change flags");
 
   // 3. Verify normal workloop dispatch arms the watchdog and disarms once the workloop drains.
   KeventQos wl{};

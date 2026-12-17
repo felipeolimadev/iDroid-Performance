@@ -1,6 +1,6 @@
 # iDroid Performance — Universal optimization plan
 
-Baseline: upstream tiann/iDroid 2e6f972b6bfc44829810791c7defd14899d385cc.
+Initial audit baseline: upstream tiann/iDroid 2e6f972b6bfc44829810791c7defd14899d385cc. Latest synchronized upstream: e8f8d3c0f891f1e9f5610ba3733294df0a3aa63c (2026-12-17); fork-only performance work and patch series are retained on main.
 Scope: all supported ARM64 Android/Linux hosts, not one phone or one GPU.
 The official upstream is the compatibility reference. Preserve GPL-3.0-or-later, DCO,
 clean-room rules, sandbox, guest ABI, graphics correctness and user data. No firmware,

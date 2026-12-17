@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ChatGPT Agent <chatgpt-agent@users.noreply.github.com>
-Date: Thu, 17 Dec 2026 11:34:08 +0000
-Subject: [PATCH] vulkan: include translation profile and runtime versions in
- pipeline answer identity
+Date: Thu, 17 Dec 2026 08:00:00 -0300
+Subject: [PATCH] vulkan: include translator profile and versions in answer
+ identity
 
 Signed-off-by: ChatGPT Agent <chatgpt-agent@users.noreply.github.com>
 ---
@@ -164,10 +164,10 @@ index eb653fb9011013af146aeadcec36e5395aba05d5..226b1bb12f20b6ac7160d6c5daf39a04
  
      /// On a device of Metal's limits or more, the counts are Metal's but the rate map layers, of
 diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/device.rs b/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
-index e8834cf9059d6fcd67406d5870eeca7cac475bec..9d3fcbeb0239a0009de814b47835eee2e015fde0 100644
+index bb52edfef8aa5e7a94e766132b88a5b8ac22cdf6..2a3b67b64f40a7d8fe245d8e7995c1c7dd9d03ac 100644
 --- a/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
 +++ b/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
-@@ -3885,10 +3885,11 @@ impl GpuDevice<RtPlatform> for RtObj<RtDevice> {
+@@ -3893,10 +3893,11 @@ impl GpuDevice<RtPlatform> for RtObj<RtDevice> {
          identity_of(self)
      }
  
