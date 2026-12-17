@@ -189,3 +189,6 @@ R20: the first v3 GPU-patches workflow's repository-wide cargo fmt --check faile
 
 
 R21: first optional APK-candidate attempt stopped at the upstream tag verification before downloading or extracting assets. The v0.10 tag is lightweight, so GitHub exposes refs/tags/v0.10 but no peeled refs/tags/v0.10^{} ref. Updated the candidate workflow to try the peeled ref first and fall back to the direct lightweight tag ref. The expected commit and APK SHA-256 were independently verified against upstream. No build or device state was changed by the failed attempt; rerun the candidate job after this fix.
+
+
+R22: the v4 reims-vgpu job applied and compiled all 48 source patches, and the targeted rustfmt check passed. Its focused Rust tests then failed during SDL3's host test-harness build because ubuntu-24.04 lacked X11/Wayland development headers; this was an environment dependency, not a Rust assertion or Android cross-build failure. Added the SDL3 Linux video development packages to the reims-vgpu test job before running the identity tests. The next GPU-patches run must verify those tests complete.

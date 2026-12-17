@@ -84,6 +84,15 @@ jobs:
             crates/reims-vgpu/src/graphics/answers.rs \
             crates/reims-vgpu/src/graphics/answers/unix.rs \
             crates/reims-vgpu-vulkan/src/rt_platform/answers.rs
+      - name: Install SDL host-test dependencies
+        if: matrix.repo == 'reims-vgpu'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
+            libxss-dev libxfixes-dev libxinerama-dev libxkbcommon-dev \
+            libxkbcommon-x11-dev libwayland-dev libegl1-mesa-dev \
+            libgles2-mesa-dev libgbm-dev libdrm-dev libgl1-mesa-dev libdecor-0-dev
       - name: Run persistent pipeline-answer identity tests
         if: matrix.repo == 'reims-vgpu'
         working-directory: build/gpu-patches/reims-vgpu
