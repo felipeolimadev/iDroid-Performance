@@ -85,7 +85,7 @@ diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs b/crates/reims-
  /// `maxArgumentBufferSamplerCount`: the indices of rt's sampler class, each of which a sampler
  /// state an argument buffer names takes.
  fn sampler_count() -> u64 {
-@@ -518,40 +518,83 @@ pub(crate) mod tests {
+@@ -518,40 +543,83 @@ pub(crate) mod tests {
          }
      }
  
@@ -205,7 +205,7 @@ diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs b/crates/reims-
 diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/device.rs b/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
 --- a/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
 +++ b/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
-@@ -3885,10 +3885,11 @@ impl GpuDevice<RtPlatform> for RtObj<RtDevice> {
+@@ -3885,10 +3953,11 @@ impl GpuDevice<RtPlatform> for RtObj<RtDevice> {
          identity_of(self)
      }
  
