@@ -215,6 +215,23 @@ int main() {
   auto deleted_timer = kevent::kevent(ctx, 369, args);
   check(!deleted_timer.err && deleted_timer.v0 == 1 && out.flags == 0x4000 && !out.data, "timer deleted");
 
+  // The kevent_qos (72-byte) path must return the same EV_RECEIPT shape as kevent64.
+  KeventQos qos_change{};
+  KeventQos qos_out{};
+  qos_change.ident = 43;
+  qos_change.filter = -7;  // EVFILT_TIMER
+  qos_change.flags = 0x49; // EV_ADD | EV_DISABLE | EV_RECEIPT
+  qos_change.data = 5;
+  uint64_t qos_args[8] = {kq, reinterpret_cast<uint64_t>(&qos_change), 1,
+                          reinterpret_cast<uint64_t>(&qos_out), 1, 0, 0, 0};
+  auto qos_added = kevent::kevent(ctx, 374, qos_args);
+  check(!qos_added.err && qos_added.v0 == 1 && qos_out.flags == 0x4000 && !qos_out.data,
+        "kevent_qos EV_RECEIPT clears change flags");
+  qos_change.flags = 0x42; // EV_DELETE | EV_RECEIPT
+  auto qos_deleted = kevent::kevent(ctx, 374, qos_args);
+  check(!qos_deleted.err && qos_deleted.v0 == 1 && qos_out.flags == 0x4000 && !qos_out.data,
+        "kevent_qos delete receipt clears change flags");
+
   // 3. Verify normal workloop dispatch arms the watchdog and disarms once the workloop drains.
   KeventQos wl{};
   wl.ident = 1;

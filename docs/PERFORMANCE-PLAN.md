@@ -85,10 +85,11 @@ barriers, disabling of correctness checks or lowering of graphics quality.
 
 ## CI/release
 
-Use GitHub-hosted Linux x64 for Android builds, ARM64 Linux for guest tests;
-probe hosted macOS for required Xcode 27.2/iPhoneOS 27.x SDK, choose an available
-compatible image or explicitly arrange a runner. Do not run inherited AI/review
-or issue publishing workflows for this fork without a reason. Keep permissions
+Use GitHub-hosted Linux x64 for Android builds and ARM64 Linux for host/guest
+tests. Probe hosted macOS separately with the manual iOS SDK probe workflow for
+the required Xcode 27.2/iPhoneOS 27.x SDK; choose a compatible image or explicitly
+arrange a runner. The portable Linux preflight must not wait on macOS capacity.
+Do not run inherited AI/review or issue publishing workflows for this fork without a reason. Keep permissions
 minimal. Build/release only with own persistent signing key; never overwrite the
 official app or uninstall it without explicit approval. Decide package/update
 identity before distributing APK; preserve existing installations and firmware.

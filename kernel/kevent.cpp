@@ -2262,7 +2262,10 @@ trap::Sys kevent(trap::Ctx& c, int which, const uint64_t* a) {
       int err = apply(kq, ch);
       if ((err || (ch.flags & EV_RECEIPT)) && out < nevents) {
         Kev e = ch;
-        e.flags |= EV_ERROR;
+        // EV_RECEIPT returns a receipt, not the original change request. XNU
+        // reports only EV_ERROR in flags; retaining EV_ADD/EV_DISABLE/EV_DELETE
+        // makes callers misinterpret the receipt as a delivered event.
+        e.flags = EV_ERROR;
         e.data = err;
         store(a[3] + static_cast<uint64_t>(out) * stride(which), which, e);
         ++out;

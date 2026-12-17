@@ -50,3 +50,20 @@ pending. The local host lacks the pinned NDK, so the complete local test suite
 could not be built there; Actions is the authoritative full cross-build.
 Next: run the updated preflight, inspect ARM64 suite and Xcode probe, then move
 to P1 instrumentation only after the base compiles and tests.
+
+R03: ARM64 host validation exposed a separate EV_RECEIPT conformance bug in
+kernel/kevent.cpp. The normal kevent/kevent_qos receipt path copied the input
+change flags into the returned event and ORed EV_ERROR; Darwin receipts must
+return EV_ERROR alone with data set to the errno (zero on success). Updated the
+receipt flags and expanded keventidletest to cover both the 48-byte kevent64
+and 72-byte kevent_qos paths, including disabled timer add and delete receipts.
+The special workloop-collect error path is intentionally unchanged. Native
+ARM64 CI is to be rerun before marking P0 complete.
+
+R03 CI adjustment: split the optional macOS/Xcode SDK probe into its own manual
+workflow (ios-sdk-probe.yml). macOS queue capacity must not hold the portable
+Linux build and ARM64 correctness run open. performance-preflight now covers
+only Ubuntu x64 cross-build and Ubuntu ARM64 host correctness. The previous run
+built successfully but failed only keventidletest's EV_RECEIPT assertions; the
+native ARM64 reproducer passes after R03's fix. Re-run the split preflight on
+the latest commit before P0 is complete.
