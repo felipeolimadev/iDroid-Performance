@@ -133,11 +133,18 @@ is sampled after Private-block takes and can miss a texture-only peak between
 takes. This is a diagnostic baseline from one workload, not a device-specific
 budget or a reason to tune the system only for that phone.
 
+That capture also had 1,651 Shared-memory flush calls averaging 697.2 KiB
+each, and 8 invalidates covering 112.18 MiB. Its build predates the
+shared_flush_nanos/shared_invalidate_nanos counters, so the time spent inside
+the driver is unknown. Newer builds report both call counts and driver time;
+do not optimize this mandatory non-coherent-memory path until that timing and
+the flush-point breakdown show a meaningful cost.
+
 ## Work queue
 
 | ID | Experiment | Measure / decision |
 | --- | --- | --- |
-| P0 | Establish CI preflight, reproducible baseline, metadata and artifact provenance | exact toolchain and firmware version, cold/warm data, failure modes, baseline run; resolve Xcode runner and signing |
+| P0 | Establish CI preflight, reproducible baseline, metadata and artifact provenance | exact toolchain and firmware version, cold/warm data, failure modes, baseline run; cross-compile the Android arm64 GPU runtime/host; resolve the macOS Xcode runner and signing for the full guest bundle |
 | P1 | Profile host/guest boundary, CPU contention, stalls | per-selector/type counts and timing, p50/p95/p99 frame gaps, separate pipeline waits, GPU and present times; low overhead when tracing off |
 | P2 | Reduce synchronous GPU work and queue contention | inspect Submit/SubmitBatch, object lifetime and cache-hit queries; optimize only proven hot paths; preserve fences, ordering, errors |
 | P3 | Shader/pipeline lifetime and caches | cache hit rates, cold/warm creation and first-use stalls, memory/disk limits and invalidation; no proprietary blobs in CI artifacts |

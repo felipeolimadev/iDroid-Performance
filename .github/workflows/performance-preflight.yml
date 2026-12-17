@@ -97,3 +97,79 @@ jobs:
           path: performance-results/
           retention-days: 14
           if-no-files-found: warn
+
+  android-gpu-runtime:
+    name: Android arm64 GPU runtime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install pinned NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_HOME/ndk/$NDK_VERSION"
+          if [ ! -d "$NDK" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" >/dev/null || test -d "$NDK"
+          fi
+          test -f "$NDK/build/cmake/android.toolchain.cmake"
+          echo "ANDROID_NDK=$NDK" >> "$GITHUB_ENV"
+          cat "$NDK/source.properties"
+      - uses: actions/cache/restore@v6
+        id: cargo-cache
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            work/src/reims-vgpu/target
+          key: gpu-android-arm64-${{ runner.os }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/**') }}
+          restore-keys: |
+            gpu-android-arm64-${{ runner.os }}-
+      - name: Apply pinned GPU source series
+        run: scripts/gpu-sources.sh reims-vgpu metal2vulkan
+      - name: Install pinned Rust toolchain and Android target
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd work/src/reims-vgpu
+          rustup toolchain install
+          rustup target add aarch64-linux-android
+      - name: Cross-build GPU runtime and host
+        env:
+          RVG_COMMITTED_METALLIBS: "1"
+          CARGO_INCREMENTAL: "0"
+        run: |
+          set -euo pipefail
+          mkdir -p performance-results
+          scripts/build-gpu.sh lib host 2>&1 | tee performance-results/gpu-android-build.log
+      - name: Verify Android ELF artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p performance-results
+          file build/gpu/host/bin/gpu-host build/gpu/host/lib/libreims_vgpu.so \
+            build/gpu/host/bin/reims-vgpu-compile | tee performance-results/gpu-android-files.txt
+          for artifact in build/gpu/host/bin/gpu-host build/gpu/host/lib/libreims_vgpu.so \
+            build/gpu/host/bin/reims-vgpu-compile; do
+            readelf -h "$artifact" | grep -q 'Machine:.*AArch64'
+          done
+          sha256sum build/gpu/host/bin/gpu-host build/gpu/host/lib/libreims_vgpu.so \
+            build/gpu/host/bin/reims-vgpu-compile | tee performance-results/gpu-android.sha256
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: idroid-gpu-android-arm64
+          path: |
+            build/gpu/host/
+            build/gpu/dist/
+            performance-results/gpu-android-*
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/cache/save@v6
+        if: steps.cargo-cache.outputs.cache-hit != 'true' && success()
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            work/src/reims-vgpu/target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}

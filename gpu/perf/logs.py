@@ -403,6 +403,44 @@ def format_report(data):
                     "  note: Private-pool-at-take is sampled after Private-block takes; "
                     "it can miss a texture-only peak between takes"
                 )
+        flushes = latest.get("rt-shared-flushes", 0)
+        flushed_bytes = latest.get("rt-shared-flushed-bytes", 0)
+        flush_ns = latest.get("rt-shared-flush-ns")
+        invalidates = latest.get("rt-shared-invalidates", 0)
+        invalidated_bytes = latest.get("rt-shared-invalidated-bytes", 0)
+        invalidate_ns = latest.get("rt-shared-invalidate-ns")
+        coherence_failures = latest.get("rt-shared-coherence-failures", 0)
+        if flushes or invalidates or coherence_failures:
+            lines.append("Shared-memory coherence (non-coherent memory only):")
+            if flushes:
+                average_kib = flushed_bytes / flushes / 1024
+                lines.append(
+                    f"  {flushes} flush calls; {flushed_bytes / (1024 * 1024):.2f} MiB total; "
+                    f"{average_kib:.1f} KiB/call"
+                )
+                if flush_ns is None:
+                    lines.append("  flush-call duration was not recorded in this capture")
+                else:
+                    lines.append(
+                        f"  time inside flush calls: {flush_ns / 1_000_000:.1f} ms "
+                        f"({flush_ns / flushes / 1_000_000:.3f} ms/call)"
+                    )
+            if invalidates:
+                average_mib = invalidated_bytes / invalidates / (1024 * 1024)
+                lines.append(
+                    f"  {invalidates} invalidate calls; "
+                    f"{invalidated_bytes / (1024 * 1024):.2f} MiB total; "
+                    f"{average_mib:.2f} MiB/call"
+                )
+                if invalidate_ns is None:
+                    lines.append("  invalidate-call duration was not recorded in this capture")
+                else:
+                    lines.append(
+                        f"  time inside invalidate calls: {invalidate_ns / 1_000_000:.1f} ms "
+                        f"({invalidate_ns / invalidates / 1_000_000:.3f} ms/call)"
+                    )
+            if coherence_failures:
+                lines.append(f"  coherence calls that failed: {coherence_failures}")
     total = sum(len(records) for records in data.values())
     if not total:
         lines.append("No recognized iDroid GPU profiling records.")

@@ -40,7 +40,9 @@ SAMPLE = [
     "rt-private-pool-bytes-most-at-take 369098752, "
     "rt-texture-block-held-bytes-most 134217728, rt-private-take-bytes-most 52428800, "
     "rt-host-bytes-most 83886080, rt-copied-live-most-kib 17664, "
-    "rt-shared-flushed-bytes 1178623232",
+    "rt-shared-flushes 1651, rt-shared-flushed-bytes 1178623232, "
+    "rt-shared-flush-ns 250000000, rt-shared-invalidates 8, "
+    "rt-shared-invalidated-bytes 117627136, rt-shared-invalidate-ns 50000000",
 ]
 
 
@@ -102,6 +104,13 @@ class GpuLogTests(unittest.TestCase):
         self.assertIn("Shared memory flushed (cumulative): 1124.02 MiB", report)
         self.assertIn("different scopes; do not sum", report)
         self.assertIn("can miss a texture-only peak", report)
+
+    def test_report_breaks_out_noncoherent_shared_memory_maintenance(self):
+        report = format_report(parse(SAMPLE))
+        self.assertIn("1651 flush calls; 1124.02 MiB total; 697.2 KiB/call", report)
+        self.assertIn("time inside flush calls: 250.0 ms (0.151 ms/call)", report)
+        self.assertIn("8 invalidate calls; 112.18 MiB total; 14.02 MiB/call", report)
+        self.assertIn("time inside invalidate calls: 50.0 ms (6.250 ms/call)", report)
 
     def test_pipeline_answer_cache_hit_and_failure_reporting(self):
         data = parse(SAMPLE)
