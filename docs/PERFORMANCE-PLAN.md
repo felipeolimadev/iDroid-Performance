@@ -57,7 +57,10 @@ differs from R00. No universal speedup has been measured.
   portable parser is gpu/perf/logs.py; it keeps host round trips, host handler
   time, actual GPU execution, completion-delivery upper bounds and cumulative
   reims-vgpu degradation counters in separate records. It also decodes
-  Submit-message type IDs from the pinned wire ABI. Run it with:
+  Submit-message type IDs and persistent pipeline-answer cache hits/failures
+  from both the Vulkan runtime and GPU host. Cold/warm captures can therefore
+  distinguish answers loaded from a prior run from the host's seeded table.
+  Run it with:
   python3 gpu/perf/logs.py logcat.txt --json profile.json
   or pipe adb logcat into it with '-' as the input path. Add new counters only
   where an identified stage is currently unobservable; normal runs must not gain

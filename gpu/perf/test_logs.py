@@ -16,6 +16,10 @@ SAMPLE = [
     "D/IDroid: delivery (an upper bound: a buffer split between encoders counts its later parts): "
     "backboardd: 4 completions over a 1.00 s window, the GPU ran 84.8 ms of them, each seen this "
     "long after the GPU ended it: p50 1 ms, p95 4 ms, p99 4 ms, max 55 ms, mean 5 ms",
+    "I reims_vgpu::graphics::answers: kept pipeline answers: 42 of earlier runs read from /data/cache/reims-vgpu/abcd",
+    "D/IDroid: pipeline answers: 42 from earlier runs, 48 kept",
+    "D/IDroid: pipeline answers stopped at 64 (result -1, count 0)",
+    "WARN reims_vgpu::graphics::answers: a kept pipeline answer could not be written to its file: it is kept in memory alone",
     "2026-12-16T21:51:28.892740Z reims-vgpu: degradation counts: "
     "pipeline-create-replies 8462, pipeline-create-replies-over-16ms 656, "
     "pipeline-create-reply-max-ns 670349307, pipeline-create-waiting-ns 48890677681, "
@@ -66,6 +70,25 @@ class GpuLogTests(unittest.TestCase):
         self.assertIn("12 unfinished", report)
         self.assertIn("760.4 ms max", report)
         self.assertIn("1119.8 KiB", report)
+
+    def test_pipeline_answer_cache_hit_and_failure_reporting(self):
+        data = parse(SAMPLE)
+        self.assertEqual(data["pipeline_answer_store"][0]["loaded"], 42)
+        self.assertEqual(data["pipeline_answer_store"][0]["path"], "/data/cache/reims-vgpu/abcd")
+        self.assertFalse(data["pipeline_answer_store"][0]["warning"])
+        self.assertEqual(data["pipeline_answer_seeds"][0], {"from_earlier_runs": 42, "kept": 48})
+        self.assertEqual(data["pipeline_answer_stopped"][0]["at"], 64)
+        self.assertEqual(len(data["pipeline_answer_warnings"]), 1)
+        report = format_report(data)
+        self.assertIn("42 answers loaded from previous runs", report)
+        self.assertIn("42 answers from earlier runs seeded the host table", report)
+        self.assertIn("seeding stopped at 64", report)
+        self.assertIn("could not be persisted", report)
+
+    def test_pipeline_answer_store_write_warning(self):
+        data = parse(["kept pipeline answers: 0 of earlier runs read from /tmp/cache (it could not be written)"])
+        self.assertTrue(data["pipeline_answer_store"][0]["warning"])
+        self.assertIn("store not writable", format_report(data))
 
     def test_ignores_unrelated_lines(self):
         data = parse(["I/ActivityManager: Start proc 123", "plain text"])

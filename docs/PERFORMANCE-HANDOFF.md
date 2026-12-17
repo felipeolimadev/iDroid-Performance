@@ -125,3 +125,14 @@ Added tests for identity changes and missing UUID fallback. The source working
 copy matches the exported patch series. cargo fmt/test are running; GPU patch
 workflow validation is next. No runtime performance gain is claimed until
 cold/warm device measurements verify it.
+
+R11: extended gpu/perf/logs.py to extract both levels of the pipeline reflection
+answer cache: Rust store reads (kept pipeline answers: N of earlier runs...)
+and host seed counts (pipeline answers: N from earlier runs, M kept). It also
+reports partial seeding failures and non-writable store warnings. This closes the
+measurement gap needed for the cold/warm persistence experiment; it does not
+claim a performance win. Regression suite now passes 19/19 tests. Re-run the
+preflight after this parser change, then capture two launches of the same
+workload with the new build and compare prior-run answer counts, first-use waits,
+translation counts, and driver pipeline creation. Keep cache data scoped by
+device/driver/runtime identity; never share across incompatible devices.

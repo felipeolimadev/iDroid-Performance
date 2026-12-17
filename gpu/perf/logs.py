@@ -101,6 +101,18 @@ DEGRADATION_COUNTS = re.compile(
     r"(?P<timestamp>\d{4}-\d\d-\d\dT\S+) reims-vgpu: degradation counts: (?P<metrics>.*)"
 )
 DEGRADATION_METRIC = re.compile(r"(?P<name>[a-z0-9][a-z0-9-]*) (?P<value>\d+)")
+PIPELINE_ANSWER_SEEDS = re.compile(
+    r"pipeline answers: (?P<from_earlier_runs>\d+) from earlier runs, (?P<kept>\d+) kept"
+)
+PIPELINE_ANSWER_STORE = re.compile(
+    r"kept pipeline answers: (?P<loaded>\d+) of earlier runs read from (?P<path>.+?)(?P<warning> \(it could not be written\))?$"
+)
+PIPELINE_ANSWER_STOPPED = re.compile(
+    r"pipeline answers stopped at (?P<at>\d+) \(result (?P<result>-?\d+), count (?P<count>\d+)\)"
+)
+PIPELINE_ANSWER_WRITE_WARNING = re.compile(
+    r"a kept pipeline answer could not be written to its file: it is kept in memory alone"
+)
 
 
 def _numbers(match, integer=()):
@@ -130,6 +142,10 @@ def parse(lines):
         "gpu_execution": [],
         "completion_delivery": [],
         "degradation_counts": [],
+        "pipeline_answer_seeds": [],
+        "pipeline_answer_store": [],
+        "pipeline_answer_stopped": [],
+        "pipeline_answer_warnings": [],
     }
     for raw in lines:
         line = raw.strip()
@@ -192,6 +208,28 @@ def parse(lines):
                 "timestamp": match.group("timestamp"),
                 "metrics": metrics,
             })
+            continue
+
+        match = PIPELINE_ANSWER_SEEDS.search(line)
+        if match:
+            result["pipeline_answer_seeds"].append(_numbers(match))
+            continue
+
+        match = PIPELINE_ANSWER_STORE.search(line)
+        if match:
+            record = match.groupdict()
+            record["loaded"] = int(record["loaded"])
+            record["warning"] = bool(record["warning"])
+            result["pipeline_answer_store"].append(record)
+            continue
+
+        match = PIPELINE_ANSWER_STOPPED.search(line)
+        if match:
+            result["pipeline_answer_stopped"].append(_numbers(match))
+            continue
+
+        if PIPELINE_ANSWER_WRITE_WARNING.search(line):
+            result["pipeline_answer_warnings"].append(line)
 
     return result
 
@@ -240,6 +278,22 @@ def format_report(data):
                 f"  {r['client']}: p50 {r['p50']} ms, p95 {r['p95']} ms, "
                 f"p99 {r['p99']} ms, max {r['max']} ms, mean {r['mean']} ms"
             )
+    if data["pipeline_answer_store"] or data["pipeline_answer_seeds"] or data["pipeline_answer_stopped"] or data["pipeline_answer_warnings"]:
+        lines.append("Persistent pipeline reflection answers:")
+        for r in data["pipeline_answer_store"]:
+            suffix = " (store not writable)" if r["warning"] else ""
+            lines.append(f"  {r['loaded']} answers loaded from previous runs: {r['path']}{suffix}")
+        for r in data["pipeline_answer_seeds"]:
+            lines.append(
+                f"  {r['from_earlier_runs']} answers from earlier runs seeded the host table; "
+                f"{r['kept']} answers kept"
+            )
+        for r in data["pipeline_answer_stopped"]:
+            lines.append(
+                f"  seeding stopped at {r['at']} (result {r['result']}, reply count {r['count']})"
+            )
+        if data["pipeline_answer_warnings"]:
+            lines.append("  WARNING: reflection answers could not be persisted and remain memory-only")
     if data["degradation_counts"]:
         latest = data["degradation_counts"][-1]["metrics"]
         lines.append("Pipeline and shader work (cumulative since process start):")
