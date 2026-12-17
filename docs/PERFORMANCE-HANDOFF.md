@@ -1,6 +1,6 @@
 # iDroid Performance — Continue protocol
 
-Current phase: R00 / P0, study and baseline preparation.
+Current phase: R01 / P0, CI preflight dispatched after commit.
 Repository: felipeolimadev/iDroid-Performance; upstream: tiann/iDroid.
 Authorized branch: main only. No additional branches without Felipe's express
 authorization. No pushes to upstream. Public fork of public GPL project.
@@ -23,3 +23,14 @@ The original app uses custom runner xcode-27; the fork has no registered runner.
 Next: P0 runner/toolchain preflight, CI baseline and provenance; do not modify
 rendering or kernel until profiling plan is established. P1 next after baseline.
 See PERFORMANCE-PLAN.md for gates and work queue.
+
+R01: add manually dispatched Performance preflight workflow. It builds unchanged
+ikernel and host tests on x86 Ubuntu with pinned NDK, runs the existing GPU
+timestamp parser tests and runs host tests on ARM64 Linux. A separate macOS job
+probes actual Xcode 27.2/iPhoneOS SDK availability; a warning means APK build is
+not yet qualified. Collect evidence artifacts; no firmware or secrets.
+Inherited upstream workflows temporarily disabled at repository level to avoid
+accidental signing, automated issue/PR actions and redundant builds. Their files
+remain intact; re-enable only relevant test/APK workflows after adaptation.
+Next round: inspect preflight results, resolve any failures, establish numeric
+guest benchmark and baseline APK plan; no measured speedups yet.

@@ -1,0 +1,138 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# No firmware, personal logs or signing secrets are needed for this preflight.
+name: Performance preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-preflight-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NDK_VERSION: 29.0.14206865
+
+jobs:
+  android-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Provenance and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p performance-results
+          {
+            git rev-parse HEAD
+            git rev-parse HEAD:kernel
+            uname -srm
+            python3 --version
+            cmake --version
+            ninja --version
+            cat gpu/sources.lock
+          } | tee performance-results/build-environment.txt
+          NDK="$ANDROID_HOME/ndk/$NDK_VERSION"
+          if [ ! -d "$NDK" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" >/dev/null || test -d "$NDK"
+          fi
+          test -f "$NDK/build/cmake/android.toolchain.cmake"
+          echo "ANDROID_NDK=$NDK" >> "$GITHUB_ENV"
+          cat "$NDK/source.properties" | tee -a performance-results/build-environment.txt
+      - name: Existing parser regressions
+        run: python3 -m unittest discover -s gpu/perf
+      - name: Build original ikernel and host tests
+        run: |
+          set -euo pipefail
+          scripts/build.sh 2>&1 | tee performance-results/build.log
+          scripts/test-host.sh build 2>&1 | tee performance-results/host-build.log
+          sha256sum build/android/ikernel | tee performance-results/ikernel.sha256
+          file build/android/ikernel | tee -a performance-results/build-environment.txt
+          wc -c build/android/ikernel | tee -a performance-results/build-environment.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: preflight-build-evidence
+          path: performance-results/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v7
+        with:
+          name: preflight-arm64-host-tests
+          path: build/host/
+          retention-days: 3
+          if-no-files-found: error
+
+  arm64-correctness:
+    needs: android-build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    env:
+      IDROID_TARGET: local
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: preflight-arm64-host-tests
+          path: build/host
+      - name: ARM64 baseline host tests
+        run: |
+          set -euo pipefail
+          mkdir -p performance-results
+          {
+            git rev-parse HEAD
+            uname -srm
+            getconf PAGESIZE
+            grep -m1 '^Features' /proc/cpuinfo || true
+          } | tee performance-results/arm64-environment.txt
+          scripts/test-host.sh 2>&1 | tee performance-results/host-tests.log
+          grep -q '^done$' performance-results/host-tests.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: preflight-arm64-evidence
+          path: performance-results/
+          retention-days: 14
+          if-no-files-found: warn
+
+  ios-sdk-probe:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check stock runner for required SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p performance-results
+          {
+            sw_vers
+            uname -m
+            ls -d /Applications/Xcode*.app
+            xcodebuild -version
+            xcodebuild -showsdks
+          } | tee performance-results/xcode.txt
+          found=false
+          for app in /Applications/Xcode*.app; do
+            dev="$app/Contents/Developer"
+            sdk=$(DEVELOPER_DIR="$dev" xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || true)
+            version=$(DEVELOPER_DIR="$dev" xcodebuild -version 2>/dev/null | head -1 || true)
+            printf '%s | %s | iPhoneOS %s\n' "$app" "$version" "$sdk" | tee -a performance-results/xcode.txt
+            if [[ "$version" == "Xcode 27.2" || "$version" == "Xcode 27.2."* ]] && [[ "$sdk" == 27.* ]]; then
+              found=true
+            fi
+          done
+          echo "exact_xcode_27_2_available=$found" | tee -a performance-results/xcode.txt
+          echo "Xcode 27.2 / iOS 27.x SDK present: $found" >> "$GITHUB_STEP_SUMMARY"
+          if ! $found; then
+            echo "::warning::Upstream Xcode 27.2 requirement is not met on this image; APK build remains blocked."
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: preflight-xcode-evidence
+          path: performance-results/
+          retention-days: 14
+          if-no-files-found: warn
