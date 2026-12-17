@@ -28,6 +28,14 @@ SAMPLE = [
     "rt-first-use-unfinished-waits 12, rt-first-use-unfinished-wait-ns 1439183152, "
     "rt-first-use-unfinished-wait-max-ns 307165923, rt-first-use-variant-waits 3, "
     "rt-first-use-variant-wait-ns 1548736538, rt-first-use-variant-wait-max-ns 760418846, "
+    "rt-render-records-read 321, rt-render-records-stale 4, "
+    "rt-render-translation-ns 2000000000, rt-fragment-lowerings 8, "
+    "rt-fragment-lowering-ns 1000000000, rt-render-content-makes 10, "
+    "rt-front-libraries-made 10, rt-front-libraries-found 5, "
+    "rt-back-libraries-made 10, rt-back-libraries-found 4, rt-pipelines-linked 9, "
+    "rt-libraries-made 20, rt-cache-bytes-written 123456, rt-cache-writes-dropped 2, "
+    "rt-pipeline-caches-replaced 0, rt-pipeline-cache-writes-skipped 0, "
+    "rt-pipeline-cache-looks-skipped 1, rt-creations-before-seed 3, "
     "rt-pipeline-cache-bytes-most 1146624",
 ]
 
@@ -55,6 +63,9 @@ class GpuLogTests(unittest.TestCase):
         metrics = data["degradation_counts"][0]["metrics"]
         self.assertEqual(metrics["rt-pipelines-created"], 295)
         self.assertEqual(metrics["pipeline-create-replies-over-16ms"], 656)
+        self.assertEqual(metrics["rt-render-records-read"], 321)
+        self.assertEqual(metrics["rt-render-records-stale"], 4)
+        self.assertEqual(metrics["rt-fragment-lowerings"], 8)
 
     def test_report_does_not_call_object_lifecycle_time_gpu_time(self):
         report = format_report(parse(SAMPLE))
@@ -70,6 +81,12 @@ class GpuLogTests(unittest.TestCase):
         self.assertIn("12 unfinished", report)
         self.assertIn("760.4 ms max", report)
         self.assertIn("1119.8 KiB", report)
+        self.assertIn("321 records reused; 4 stale records", report)
+        self.assertIn("render translation: 2000.0 ms", report)
+        self.assertIn("8 fragment functions lowered in 1000.0 ms", report)
+        self.assertIn("front libraries 10 made/5 reused", report)
+        self.assertIn("runtime cache writes: 120.6 KiB; 2 writes dropped", report)
+        self.assertIn("3 Vulkan pipeline creations preceded cache seeding", report)
 
     def test_pipeline_answer_cache_hit_and_failure_reporting(self):
         data = parse(SAMPLE)
