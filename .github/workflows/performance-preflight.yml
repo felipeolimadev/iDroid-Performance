@@ -115,6 +115,8 @@ jobs:
           test -f "$NDK/build/cmake/android.toolchain.cmake"
           echo "ANDROID_NDK=$NDK" >> "$GITHUB_ENV"
           cat "$NDK/source.properties"
+      - name: Apply pinned GPU source series
+        run: scripts/gpu-sources.sh reims-vgpu metal2vulkan
       - uses: actions/cache/restore@v6
         id: cargo-cache
         with:
@@ -125,8 +127,6 @@ jobs:
           key: gpu-android-arm64-${{ runner.os }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/**') }}
           restore-keys: |
             gpu-android-arm64-${{ runner.os }}-
-      - name: Apply pinned GPU source series
-        run: scripts/gpu-sources.sh reims-vgpu metal2vulkan
       - name: Install pinned Rust toolchain and Android target
         shell: bash
         run: |
