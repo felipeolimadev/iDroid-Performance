@@ -3394,11 +3394,17 @@ int mk_timer_arm(uint32_t name, uint64_t deadline) {
     if (!e || g->ports[e->port].kind != Kind::kTimer) return 4;
     // A timer whose receive right another task put into this one's space (mach_port_insert_right)
     // is not in this process's list yet.
-    bool listed = g_timers_all;
+    bool listed = g_ntimers == kRebuildTimers;
     for (uint32_t k = 0; k < g_ntimers && !listed; ++k) listed = g_timers[k] == e->port;
     if (!listed) {
-      if (g_ntimers < kTimerList) g_timers[g_ntimers++] = e->port;
-      else g_timers_all = true;
+      // Keep the list ordered after its first overflow rebuild. A timer received from
+      // another process can have a lower port ID than the current tail; request a
+      // table scan rather than appending it out of order.
+      if (g_ntimers < kTimerList &&
+          (!g_timers_by_id || !g_ntimers || g_timers[g_ntimers - 1] < e->port))
+        g_timers[g_ntimers++] = e->port;
+      else
+        g_ntimers = kRebuildTimers;
     }
     g->ports[e->port].deadline = deadline;
     g->ports[e->port].armed = true;

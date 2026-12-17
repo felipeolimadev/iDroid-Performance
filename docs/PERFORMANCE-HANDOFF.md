@@ -34,3 +34,19 @@ accidental signing, automated issue/PR actions and redundant builds. Their files
 remain intact; re-enable only relevant test/APK workflows after adaptation.
 Next round: inspect preflight results, resolve any failures, establish numeric
 guest benchmark and baseline APK plan; no measured speedups yet.
+
+R02: the first Actions preflight exposed an upstream regression in
+kernel/ipc.cpp::mk_timer_arm: it still referenced g_timers_all, which
+4df1fb8 had replaced with the ordered-list state (g_timers_by_id and
+kRebuildTimers). This also omitted the required out-of-order insertion path
+for a timer moved into this process with mach_port_insert_right.
+The fix mirrors the established insertion rule: if a rebuild is pending, leave
+the list alone; otherwise append only when the ID preserves ordering, or request
+a full table rebuild. Added a cross-process regression test that overflows and
+rebuilds the parent's timer list, then transfers an older timer from a child and
+verifies it fires after arming. Native ARM64 host msgtest passed in the VM,
+including all existing checks and the new regression. Full NDK/Actions build is
+pending. The local host lacks the pinned NDK, so the complete local test suite
+could not be built there; Actions is the authoritative full cross-build.
+Next: run the updated preflight, inspect ARM64 suite and Xcode probe, then move
+to P1 instrumentation only after the base compiles and tests.

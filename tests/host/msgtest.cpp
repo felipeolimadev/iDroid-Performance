@@ -469,11 +469,134 @@ static void blocked_receiver_round_trip() {
   cleanup(pid);
 }
 
+// A timer inserted into this process by another process is absent from this process's
+// private timer list. After an overflow rebuild the list is ordered by port ID; arming
+// the newly received (older, lower-ID) timer must request another rebuild, not append it.
+static void timer_inserted_from_another_process_is_listed() {
+  const int me = ipc::current_task();
+  const int32_t parent_pid = static_cast<int32_t>(getpid());
+  const int32_t child_pid = parent_pid + 17001;
+  const int child = ipc::task_create_for_spawn(child_pid, me);
+  check(child >= 0, "timer-xproc: create child task");
+  if (child < 0) return;
+
+  const uint32_t target = ipc::port_allocate(1);
+  const bool target_reserved = target && ipc::port_destroy(me, target) == 0;
+  check(target_reserved, "timer-xproc: reserve a free name in the parent");
+  if (!target_reserved) {
+    ipc::task_destroy(child, child_pid);
+    return;
+  }
+
+  int ready[2], go[2], done[2];
+  if (pipe(ready) != 0) {
+    check(false, "timer-xproc: create ready pipe");
+    ipc::task_destroy(child, child_pid);
+    return;
+  }
+  if (pipe(go) != 0) {
+    check(false, "timer-xproc: create go pipe");
+    close(ready[0]); close(ready[1]);
+    ipc::task_destroy(child, child_pid);
+    return;
+  }
+  if (pipe(done) != 0) {
+    check(false, "timer-xproc: create done pipe");
+    close(ready[0]); close(ready[1]); close(go[0]); close(go[1]);
+    ipc::task_destroy(child, child_pid);
+    return;
+  }
+  struct ChildTimer { uint32_t timer; uint32_t parent_task; } child_timer{};
+  const pid_t pid = fork();
+  if (pid < 0) {
+    check(false, "timer-xproc: fork child process");
+    close(ready[0]); close(ready[1]); close(go[0]); close(go[1]);
+    close(done[0]); close(done[1]);
+    ipc::task_destroy(child, child_pid);
+    return;
+  }
+  if (pid == 0) {
+    close(ready[0]); close(go[1]); close(done[0]);
+    ipc::become_task(child);
+    child_timer.timer = ipc::mk_timer_create();
+    child_timer.parent_task = ipc::task_port_name(me, parent_pid);
+    if (!child_timer.timer || !child_timer.parent_task ||
+        write(ready[1], &child_timer, sizeof child_timer) != sizeof child_timer)
+      _exit(2);
+    char signal = 0;
+    if (read(go[0], &signal, 1) != 1) _exit(2);
+    const int result = ipc::port_insert_right_task(child_timer.parent_task, target,
+                                                    child_timer.timer, 16 /* MOVE_RECEIVE */);
+    if (write(done[1], &result, sizeof result) != sizeof result) _exit(2);
+    _exit(result ? 3 : 0);
+  }
+
+  close(ready[1]); close(go[0]); close(done[1]);
+  struct pollfd rp = {ready[0], POLLIN, 0};
+  const bool child_ready = poll(&rp, 1, 2000) == 1 &&
+                           read(ready[0], &child_timer, sizeof child_timer) == sizeof child_timer &&
+                           child_timer.timer && child_timer.parent_task;
+  check(child_ready, "timer-xproc: child creates timer and names parent task");
+  if (!child_ready) {
+    kill(pid, SIGKILL);
+    int st = 0; waitpid(pid, &st, 0);
+    ipc::task_destroy(child, child_pid);
+    close(ready[0]); close(go[1]); close(done[0]);
+    return;
+  }
+
+  // Force the parent's timer list through overflow and a successful sorted rebuild.
+  uint32_t timers[258]{};
+  for (auto& timer : timers) timer = ipc::mk_timer_create();
+  auto fires = [](uint32_t timer) {
+    if (ipc::mk_timer_arm(timer, g_test_abs_time.load(std::memory_order_acquire))) return false;
+    uint8_t buf[128]{};
+    trap::Ctx ctx{};
+    ipc::MsgArgs m{};
+    m.options = 2 | 0x100;  // MACH_RCV_MSG | MACH_RCV_TIMEOUT
+    m.buf = reinterpret_cast<uint64_t>(buf);
+    m.rcv_size = sizeof buf;
+    m.rcv_name = timer;
+    m.timeout_ms = 1000;
+    return ipc::mach_msg(ctx, m) == ipc::MACH_MSG_SUCCESS && !ipc::peek(timer, nullptr);
+  };
+  check(fires(timers[257]) && fires(timers[256]), "timer-xproc: overflow timers fire");
+  ipc::mk_timer_destroy(timers[0]);
+  ipc::mk_timer_destroy(timers[1]);
+  check(fires(timers[2]) && fires(timers[257]), "timer-xproc: timer list rebuilds after churn");
+  for (int i = 2; i < 257; ++i) ipc::mk_timer_destroy(timers[i]);
+  const uint32_t added = ipc::mk_timer_create();
+  check(fires(added) && fires(timers[257]), "timer-xproc: rebuilt list retains ordered tail");
+
+  const char signal = 1;
+  const bool signalled = write(go[1], &signal, 1) == 1;
+  int insert_result = -1;
+  struct pollfd dp = {done[0], POLLIN, 0};
+  const bool inserted = signalled && poll(&dp, 1, 2000) == 1 &&
+                        read(done[0], &insert_result, sizeof insert_result) == sizeof insert_result &&
+                        insert_result == 0;
+  check(inserted, "timer-xproc: child inserts its older timer into parent space");
+  if (inserted) {
+    check(fires(target), "timer-xproc: newly inserted older timer fires after ordered-list rebuild");
+    ipc::mk_timer_destroy(target);
+  }
+
+  if (!inserted) kill(pid, SIGKILL);
+  int status = 0;
+  const bool reaped = waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+  check(reaped, "timer-xproc: child exits cleanly");
+  ipc::mk_timer_destroy(added);
+  ipc::mk_timer_destroy(timers[257]);
+  ipc::task_destroy(child, child_pid);
+  close(ready[0]); close(go[1]); close(done[0]);
+}
+
 int main() {
   shm::init();
   ipc::init(static_cast<int32_t>(getpid()));
   blocked_receiver_wakes();
   blocked_receiver_round_trip();
+  timer_inserted_from_another_process_is_listed();
   uint32_t port = ipc::port_allocate(1);  // MACH_PORT_RIGHT_RECEIVE
 
   Received virt = roundtrip(port, 1, 64);  // MACH_MSG_VIRTUAL_COPY
