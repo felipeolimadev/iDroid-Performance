@@ -204,7 +204,7 @@ diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs b/crates/reims-
 diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/device.rs b/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
 --- a/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
 +++ b/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
-@@ -3885,10 +3885,11 @@ impl GpuDevice<RtPlatform> for RtObj<RtDevice> {
+@@ -3885,11 +3885,12 @@ impl GpuDevice<RtPlatform> for RtObj<RtDevice> {
          identity_of(self)
      }
  
