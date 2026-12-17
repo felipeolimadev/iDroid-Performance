@@ -1,0 +1,97 @@
+# iDroid Performance — Universal optimization plan
+
+Baseline: upstream tiann/iDroid 2e6f972b6bfc44829810791c7defd14899d385cc.
+Scope: all supported ARM64 Android/Linux hosts, not one phone or one GPU.
+The official upstream is the compatibility reference. Preserve GPL-3.0-or-later, DCO,
+clean-room rules, sandbox, guest ABI, graphics correctness and user data. No firmware,
+Apple binaries or keys in the repository, caches or release artifacts.
+
+## R00 architecture audit
+
+- ikernel maps Mach-O/dyld and executes ARM64 guest code natively. Guest SVC calls
+  trap via seccomp/SIGSYS; kernel/trap.cpp dispatches Mach/BSD, while shared arena
+  implements ports, processes, memory, events and IOSurfaces.
+- Guest Metal bundle -> IOKit -> kernel/gpu.cpp -> Unix socket -> gpu/host/gpu-host.cpp
+  -> reims-vgpu -> metal2vulkan -> Vulkan. Command/control rings, asynchronous
+  submissions, shared surfaces and display AHardwareBuffer relay already exist.
+- gpu/sources.lock pins both upstream GPU libraries. Changes belong in patch series,
+  not vendored work/build trees. Existing fixes include batching, deferred pipelines,
+  direct host imports, noncoherent memory management, attachment reads and cache.
+- ADPF and CPU affinity are already capability-aware (gpu/host/frame_hint.hpp,
+  gpu_perf.hpp); do not duplicate or indiscriminately pin threads.
+- fwprep (Go) prepares firmware and dyld cache. Setup time, boot time and steady-state
+  performance are separate measurements. Preserve resume and integrity checks.
+- APK is Java/JNI plus native components, not Gradle. Existing apk.yml/test.yml use
+  Ubuntu and a custom xcode-27 runner (Xcode 27.2). Fork has no registered runner at
+  R00. Hosted macOS SDK availability must be probed, not assumed.
+- Existing guest benchmark (tests/guest/bench.c, scripts/bench-compare.py) compares
+  builds alternately on ARM64 Linux; existing GPU test/perf scripts cover presentation,
+  pass sampling and Metal correctness. Extend rather than reinvent them.
+
+## Evidence, not conclusions
+
+One previous POCO run used system Vulkan and GPU backboardd, 780x1696. A one-second
+window reported 84.8 ms of compositor GPU command-buffer time and 409.4 ms summed
+0x105 calls; those timings overlap and may represent different stages. A completion
+delivery maximum of 55 ms was observed. These uncontrolled logs are a lead, not a
+baseline, CPU/GPU utilization estimate or proof of a bottleneck on other devices.
+The installed build differs from R00. No universal speedup has been measured.
+
+## Work queue
+
+| ID | Experiment | Measure / decision |
+| --- | --- | --- |
+| P0 | Establish CI preflight, reproducible baseline, metadata and artifact provenance | exact toolchain and firmware version, cold/warm data, failure modes, baseline run; resolve Xcode runner and signing |
+| P1 | Profile host/guest boundary, CPU contention, stalls | per-selector/type counts and timing, p50/p95/p99 frame gaps, separate pipeline waits, GPU and present times; low overhead when tracing off |
+| P2 | Reduce synchronous GPU work and queue contention | inspect Submit/SubmitBatch, object lifetime and cache-hit queries; optimize only proven hot paths; preserve fences, ordering, errors |
+| P3 | Shader/pipeline lifetime and caches | cache hit rates, cold/warm creation and first-use stalls, memory/disk limits and invalidation; no proprietary blobs in CI artifacts |
+| P4 | Vulkan render pass/attachment and memory optimizations | capability-based rules, preserve load/store semantics, barriers and color; compare pixel fixtures and metalblur/metalfetch/metaltri |
+| P5 | ikernel hot paths, Mach IPC, VM, scheduling | bench.c and targeted microbenchmarks; differential ABI tests; no weakening seccomp, sandbox, memory protections or guest semantics |
+| P6 | Adaptive resource budgets, allocation pools, foreground/background behavior | RSS/PSS, allocation counts, cold/warm boot, idle CPU; avoid unconditional service removal, preserve notifications and functionality |
+| P7 | Toolchain experiments: LTO/PGO | controlled size/time comparisons, reproducible profiles, fallback portable release; no device-specific instruction requirements |
+| P8 | Driver portability and final qualification | system Vulkan primary; optional PanVK/Turnip only when justified; test Adreno/Mali/PowerVR where hardware is available, document untested paths |
+
+Dependencies: P0 -> P1 before functional performance changes; P2-P7 prioritized
+by measured costs rather than fixed order. P8 runs throughout. No blind removal of
+barriers, disabling of correctness checks or lowering of graphics quality.
+
+## Benchmark protocol and acceptance
+
+- Pin source SHAs, compiler/NDK/Xcode, firmware build, driver, CPU/kernel,
+  resolution, refresh, settings, workloads, thermal state and run duration.
+- Compare baseline and candidate on the same hardware, interleaved, warmed and
+  repeated (10 paired rounds for kernel where feasible, >=5 matched GPU runs).
+  Report median and p95/p99, sample counts, spread, rejected runs and reason.
+- Separate first boot, warm boot, steady idle, Home/Today/App Library, Settings
+  scroll, app launch, Metal test scenes, and memory pressure. Never compare idle
+  frame counters as interactive FPS. Record display cadence vs GPU completion.
+- CI: upstream test.yml, ABI vs XNU recorded fixtures, gpu-patches.yml, host/unit
+  tests and firmware preparation tests; guest benchmark on ARM64 Linux where
+  supported. CI timings do not certify device FPS.
+- Physical hardware: baseline and candidate on same resolution and refresh,
+  stable thermal range, no unrelated background work. Use gpu/perf/app-drag.sh,
+  present.py/gaps.py, CPU/PSS and GPU-host logs; extra tests only with permission.
+- Correctness gate: no known new crashes, ABI/test regressions or corrupted images;
+  deterministic exact pixel tests or documented existing numerical tolerance.
+  Test fallback paths, concurrent queues, memory pressure and cold caches.
+- Proposed performance gate: repeatable >=5% gain in targeted median or tail
+  latency outside noise, no >5% reproducible regression in comparable critical
+  workloads, no unjustified memory/energy increase. Upstream bench-compare.py's
+  15% default is a coarse guard, not evidence of a win. If results conflict,
+  investigate; label unvalidated hardware rather than declaring global success.
+- Goal is lower work per frame and better sustained responsiveness at unchanged
+  quality. 60/90/120 Hz are targets only, not promises. Completion is evidence-
+  based: baseline, accepted improvements, documented limits and reproducible APK.
+
+## CI/release
+
+Use GitHub-hosted Linux x64 for Android builds, ARM64 Linux for guest tests;
+probe hosted macOS for required Xcode 27.2/iPhoneOS 27.x SDK, choose an available
+compatible image or explicitly arrange a runner. Do not run inherited AI/review
+or issue publishing workflows for this fork without a reason. Keep permissions
+minimal. Build/release only with own persistent signing key; never overwrite the
+official app or uninstall it without explicit approval. Decide package/update
+identity before distributing APK; preserve existing installations and firmware.
+No firmware in source, Actions artifacts, caches or Releases. Publish signed APK
+and SHA256, changelog and benchmark summary to Releases when qualified. No secrets
+in files or logs. Do not enable costly recurring workflows by default.
