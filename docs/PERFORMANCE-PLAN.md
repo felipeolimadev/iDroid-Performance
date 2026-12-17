@@ -32,10 +32,30 @@ Apple binaries or keys in the repository, caches or release artifacts.
 
 One previous POCO run used system Vulkan and GPU backboardd, 780x1696. A one-second
 window reported 84.8 ms of compositor GPU command-buffer time and 409.4 ms summed
-0x105 calls; those timings overlap and may represent different stages. A completion
-delivery maximum of 55 ms was observed. These uncontrolled logs are a lead, not a
-baseline, CPU/GPU utilization estimate or proof of a bottleneck on other devices.
-The installed build differs from R00. No universal speedup has been measured.
+selector 0x105 call time, plus a completion-delivery maximum of 55 ms. Source audit
+of pinned reims-vgpu 35ae0d8 confirms 0x105 is kRgfxAccelMethodSubmit: one object
+create/destroy lifecycle message and its answer, not a queue command-buffer submit
+and not GPU execution. That elapsed time includes the guest-to-host method round trip
+and host handler; concurrent call durations can overlap. Actual GPU execution is
+reported separately by gpu-host's note_gpu_time; completion observation delay is
+reported by note_delivery. These uncontrolled logs are a lead, not a baseline,
+utilization estimate or proof of a bottleneck on other devices. The installed build
+differs from R00. No universal speedup has been measured.
+
+## Existing profiling before adding new instrumentation
+
+- kernel/gpu.cpp records per-second host-method call totals when frame logging is
+  enabled. Selector 0x105 is the single object create/destroy lifecycle method,
+  not command-buffer submission. The measurement includes the host round trip.
+- gpu-host -v already reports command-buffer GPU execution (note_gpu_time) and
+  completion observation delay (note_delivery, p50/p95/p99/max). The latter is
+  explicitly an upper bound because command buffers may be split across encoders.
+- --trace records command-buffer contents and detailed draw information;
+  --trace-frames records display pipeline stages. Both are opt-in diagnostic
+  modes and should be used only for short, targeted captures because they add work.
+- P1 should first normalize and correlate these existing measurements. Add new
+  counters only where an identified stage is currently unobservable; normal runs
+  must not gain per-call clocks, allocations or contended locks merely for profiling.
 
 ## Work queue
 

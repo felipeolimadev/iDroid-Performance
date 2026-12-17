@@ -120,6 +120,16 @@ bool delivered(uint64_t ident) {
   return false;
 }
 
+// Keep this registration explicit: the ABI struct gained dispatchqueue_offset,
+// so positional aggregates silently shifted the TSD offsets and left the thread port zero.
+void register_test_upcall(uint64_t entry) {
+  idroid::threads::g_reg = {};
+  idroid::threads::g_reg.wqthread = entry;
+  idroid::threads::g_reg.pthread_size = 16384;
+  idroid::threads::g_reg.tsd_offset = 16;
+  idroid::threads::g_reg.mach_thread_self_offset = 8;
+}
+
 struct WorkerReport {
   uint32_t step;
   uint32_t kport;
@@ -152,7 +162,7 @@ struct WorkerReport {
 
 bool test_worker_reminted_port() {
   using namespace idroid;
-  threads::g_reg = {0, reinterpret_cast<uint64_t>(remint_worker_upcall), 16384, 16, 8};
+  register_test_upcall(reinterpret_cast<uint64_t>(remint_worker_upcall));
   ThreadHost* th = thread_prepare();
   ucontext_t uc{};
   trap::Ctx ctx{&uc, th};
@@ -240,7 +250,7 @@ bool test_worker_reminted_port() {
 
 bool test_workloop_servicer_rebind() {
   using namespace idroid;
-  threads::g_reg = {0, reinterpret_cast<uint64_t>(workloop_rebind_upcall), 16384, 16, 8};
+  register_test_upcall(reinterpret_cast<uint64_t>(workloop_rebind_upcall));
   ucontext_t uc{};
   trap::Ctx ctx{&uc, current_thread()};
 
@@ -305,7 +315,7 @@ constexpr uint32_t kDropCycles = 16;
 
 bool test_repeated_drop_bounded_ports() {
   using namespace idroid;
-  threads::g_reg = {0, reinterpret_cast<uint64_t>(bounded_drop_upcall), 16384, 16, 8};
+  register_test_upcall(reinterpret_cast<uint64_t>(bounded_drop_upcall));
   ucontext_t uc{};
   trap::Ctx ctx{&uc, current_thread()};
 
@@ -643,7 +653,7 @@ int main() {
   if (!run_in_fork(test_workloop_servicer_rebind)) return 1;
   if (!run_in_fork(test_repeated_drop_bounded_ports)) return 1;
   if (!run_in_fork(test_kqueue_close_reclaims_slots_and_knotes)) return 1;
-  threads::g_reg = {0, reinterpret_cast<uint64_t>(manager), 16384, 16, 8};
+  register_test_upcall(reinterpret_cast<uint64_t>(manager));
   if (!delivered(1)) return 1;
   auto child = proc::fork();
   if (child.err) return 1;

@@ -67,3 +67,12 @@ only Ubuntu x64 cross-build and Ubuntu ARM64 host correctness. The previous run
 built successfully but failed only keventidletest's EV_RECEIPT assertions; the
 native ARM64 reproducer passes after R03's fix. Re-run the split preflight on
 the latest commit before P0 is complete.
+
+R04: the ARM64 suite progressed past the fixed kevent receipts but stopped in
+workqtest. The test used positional Registration aggregates from before
+dispatchqueue_offset was added; tsd_offset and mach_thread_self_offset silently
+shifted, so the test itself wrote/read the wrong TSD slot (observed tsd_port=0).
+Replaced all four positional initializers with one named-field helper that sets
+the intended TSD layout explicitly. This is a test-harness correction, not a
+runtime behavior change. Rebuild and run workqtest locally, then rerun the full
+Actions ARM64 suite. P0 remains open until it passes.
