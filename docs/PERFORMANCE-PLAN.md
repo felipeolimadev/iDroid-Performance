@@ -88,17 +88,38 @@ A single uncontrolled device capture (not a cross-device benchmark) reported:
   Vulkan compilations. The runtime created 295 Vulkan pipelines in the same
   session; request count and actual pipeline creation must remain distinct.
 
-There are three separate caches: translated shader modules, Vulkan driver
-pipeline binaries, and Metal pipeline-answer/reflection data. The Vulkan
-GpuDevice implementation previously inherited pipeline_answers_identity()'s
-default None. A patch now supplies a versioned identity from full device UUID,
-pipelineCacheUUID, vendor/device IDs, driver version and API version; it refuses
-persistence when either stable UUID is unavailable. PipelineAnswers::open combines
-this with the runtime build identity, invalidating answers when the host artifact
-changes. Tests cover driver/API/device/cache-UUID changes and missing UUID fallback.
-This cache stores reflection answers, not compiled VkPipeline binaries, so do not
-promise it removes driver compilation or first-use waits. Validate the patch in
-the GPU patch-series workflow and measure cold/warm runs before and after.
+The graphics path has four distinct persistent data layers: shader lowerings,
+render reflection records, Vulkan driver pipeline binaries, and the kext's Metal
+pipeline-answer/reflection table. The Vulkan driver cache already persists
+vkGetPipelineCacheData blobs under DeviceOptions::pipeline_cache_dir, which
+the Vulkan backend sets to the user's cache directory. Each blob is named by the
+entire 32-byte Vulkan pipeline-cache header, including the driver's
+pipelineCacheUUID; incompatible device/driver headers therefore do not share
+blobs. Its reaper seeds asynchronously, writes after quiet/idle growth and on
+quiesce/drop, retains up to four blobs, and bounds one cache at 256 MiB. Do not
+add a second driver-cache persistence mechanism.
+
+The lowerings and render records are separate files in the translation store:
+their keys include the translator profile fingerprint and semantics version,
+and the default store cap is 128 MiB. The remaining cross-run gap was the kext's
+pipeline-answer table: Vulkan GpuDevice previously inherited
+pipeline_answers_identity()'s default None. The implemented versioned identity
+now includes full device UUID, pipelineCacheUUID, vendor/device IDs, driver and
+API versions, translator profile fingerprint, SEMANTICS_VERSION,
+ARTIFACT_FORMAT_VERSION and RUNTIME_VERSION. PipelineAnswers::open additionally
+binds the host library build identity and its own file format, and refuses
+persistence when either stable Vulkan UUID is unavailable or the profile
+fingerprint is not 32 bytes. This stores reflection answers, not compiled
+VkPipeline binaries; it must not be credited with eliminating driver compilation
+or first-use waits.
+
+The next experiment must compare matched cold/warm launches and report separately:
+prior-run pipeline answers loaded, host seed count, render records read/stale,
+kernel lowerings loaded, Vulkan cache creations-before-seed, actual VkPipeline
+creation time, and first-use waits. A single old-device capture had no nonzero
+creations-before-seed counter and showed 295 Vulkan pipelines / 48.6 s cumulative
+driver creation, but it predates the new persistent reflection identity and is
+not a valid before/after result.
 
 ## Work queue
 
