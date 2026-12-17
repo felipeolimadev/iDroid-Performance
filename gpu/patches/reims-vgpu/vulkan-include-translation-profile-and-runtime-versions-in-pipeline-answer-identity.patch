@@ -1,21 +1,28 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ChatGPT Agent <chatgpt-agent@users.noreply.github.com>
-Date: Thu, 17 Dec 2026 08:00:00 -0300
-Subject: [PATCH] vulkan: include translator profile and versions in answer identity
+Date: Thu, 17 Dec 2026 11:34:08 +0000
+Subject: [PATCH] vulkan: include translation profile and runtime versions in
+ pipeline answer identity
 
 Signed-off-by: ChatGPT Agent <chatgpt-agent@users.noreply.github.com>
+---
+ .../src/rt_platform/answers.rs                | 96 ++++++++++++++++---
+ .../src/rt_platform/device.rs                 |  7 +-
+ 2 files changed, 86 insertions(+), 17 deletions(-)
 
 diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs b/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs
+index eb653fb9011013af146aeadcec36e5395aba05d5..226b1bb12f20b6ac7160d6c5daf39a04fbee7b89 100644
 --- a/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs
 +++ b/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs
-@@ -73,5 +73,6 @@
+@@ -73,6 +73,7 @@
  use std::sync::Arc;
  
  use ash::vk;
 +use metal2vulkan::cache::{ARTIFACT_FORMAT_VERSION, RUNTIME_VERSION, SEMANTICS_VERSION};
  
  use crate::core::platform::caps::{
-@@ -243,26 +244,50 @@ pub fn registry_id(uuid: &[u8; vk::UUID_SIZE]) -> u64 {
+     DeviceCaps, FAMILIES, FEATURE_SETS, Flags, FormatAnswers, IdentityCaps, IdentityFlags,
+@@ -243,23 +244,47 @@ pub fn registry_id(uuid: &[u8; vk::UUID_SIZE]) -> u64 {
      word(low) ^ word(high)
  }
  
@@ -23,21 +30,6 @@ diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs b/crates/reims-
 -/// combined separately by PipelineAnswers::open, so a translator/runtime build change invalidates
 -/// the cache too. Without both Vulkan UUIDs, sharing answers across process lifetimes is unsafe.
 -pub fn pipeline_answers_identity(facts: &Facts) -> Option<Vec<u8>> {
--    if facts.device_uuid.iter().all(|byte| *byte == 0)
--        || facts.pipeline_cache_uuid.iter().all(|byte| *byte == 0)
--    {
--        return None;
--    }
--    let mut identity = Vec::with_capacity(96);
--    identity.extend_from_slice(b"reims-vgpu-vulkan-pipeline-answers-v1\0");
--    identity.extend_from_slice(&facts.device_uuid);
--    identity.extend_from_slice(&facts.pipeline_cache_uuid);
--    identity.extend_from_slice(&facts.vendor_id.to_le_bytes());
--    identity.extend_from_slice(&facts.device_id.to_le_bytes());
--    identity.extend_from_slice(&facts.driver_version.to_le_bytes());
--    identity.extend_from_slice(&facts.api_version.to_le_bytes());
--    Some(identity)
--}
 +/// Stable platform identity for pipeline reflection answers. PipelineAnswers::open adds the
 +/// host library build identity; this side includes the Vulkan device/driver, translator profile,
 +/// and all translator semantics, artifact-format and runtime version domains.
@@ -61,97 +53,66 @@ diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs b/crates/reims-
 +    artifact_format_version: u32,
 +    runtime_version: u32,
 +) -> Option<Vec<u8>> {
-+    if facts.device_uuid.iter().all(|byte| *byte == 0)
-+        || facts.pipeline_cache_uuid.iter().all(|byte| *byte == 0)
+     if facts.device_uuid.iter().all(|byte| *byte == 0)
+         || facts.pipeline_cache_uuid.iter().all(|byte| *byte == 0)
 +        || profile_fingerprint.len() != 32
-+    {
-+        return None;
-+    }
+     {
+         return None;
+     }
+-    let mut identity = Vec::with_capacity(96);
+-    identity.extend_from_slice(b"reims-vgpu-vulkan-pipeline-answers-v1\0");
 +    let mut identity = Vec::with_capacity(160);
 +    identity.extend_from_slice(b"reims-vgpu-vulkan-pipeline-answers-v2\0");
-+    identity.extend_from_slice(&facts.device_uuid);
-+    identity.extend_from_slice(&facts.pipeline_cache_uuid);
-+    identity.extend_from_slice(&facts.vendor_id.to_le_bytes());
-+    identity.extend_from_slice(&facts.device_id.to_le_bytes());
-+    identity.extend_from_slice(&facts.driver_version.to_le_bytes());
-+    identity.extend_from_slice(&facts.api_version.to_le_bytes());
+     identity.extend_from_slice(&facts.device_uuid);
+     identity.extend_from_slice(&facts.pipeline_cache_uuid);
+     identity.extend_from_slice(&facts.vendor_id.to_le_bytes());
+     identity.extend_from_slice(&facts.device_id.to_le_bytes());
+     identity.extend_from_slice(&facts.driver_version.to_le_bytes());
+     identity.extend_from_slice(&facts.api_version.to_le_bytes());
 +    identity.extend_from_slice(profile_fingerprint);
 +    identity.extend_from_slice(&semantics_version.to_le_bytes());
 +    identity.extend_from_slice(&artifact_format_version.to_le_bytes());
 +    identity.extend_from_slice(&runtime_version.to_le_bytes());
-+    Some(identity)
-+}
+     Some(identity)
+ }
  
- /// `maxArgumentBufferSamplerCount`: the indices of rt's sampler class, each of which a sampler
- /// state an argument buffer names takes.
- fn sampler_count() -> u64 {
-@@ -518,40 +543,83 @@ pub(crate) mod tests {
-         }
-     }
- 
--    #[test]
--    fn pipeline_answers_identity_is_stable_and_driver_specific() {
--        let facts = roomy();
+@@ -521,35 +546,78 @@ pub(crate) mod tests {
+     #[test]
+     fn pipeline_answers_identity_is_stable_and_driver_specific() {
+         let facts = roomy();
 -        let identity = pipeline_answers_identity(&facts).expect("stable Vulkan UUIDs");
 -        assert!(identity.starts_with(b"reims-vgpu-vulkan-pipeline-answers-v1\0"));
--
--        let mut changed = facts.clone();
--        changed.driver_version += 1;
--        assert_ne!(pipeline_answers_identity(&facts), pipeline_answers_identity(&changed));
--
--        let mut changed = facts.clone();
--        changed.api_version += 1;
--        assert_ne!(pipeline_answers_identity(&facts), pipeline_answers_identity(&changed));
--
--        let mut changed = facts.clone();
--        changed.device_uuid[0] ^= 1;
--        assert_ne!(pipeline_answers_identity(&facts), pipeline_answers_identity(&changed));
--
--        let mut changed = facts.clone();
--        changed.pipeline_cache_uuid[0] ^= 1;
--        assert_ne!(pipeline_answers_identity(&facts), pipeline_answers_identity(&changed));
--    }
--
--    #[test]
--    fn pipeline_answers_identity_refuses_missing_stable_uuids() {
--        let mut facts = roomy();
--        facts.device_uuid = [0; vk::UUID_SIZE];
--        assert!(pipeline_answers_identity(&facts).is_none());
--
--        let mut facts = roomy();
--        facts.pipeline_cache_uuid = [0; vk::UUID_SIZE];
--        assert!(pipeline_answers_identity(&facts).is_none());
--    }
-+    #[test]
-+    fn pipeline_answers_identity_is_stable_and_driver_specific() {
-+        let facts = roomy();
 +        let profile = [0x11; 32];
 +        let identity = pipeline_answers_identity(&facts, &profile).expect("stable Vulkan UUIDs");
 +        assert!(identity.starts_with(b"reims-vgpu-vulkan-pipeline-answers-v2\0"));
-+
-+        let mut changed = facts.clone();
-+        changed.driver_version += 1;
+ 
+         let mut changed = facts.clone();
+         changed.driver_version += 1;
+-        assert_ne!(pipeline_answers_identity(&facts), pipeline_answers_identity(&changed));
 +        assert_ne!(
 +            pipeline_answers_identity(&facts, &profile),
 +            pipeline_answers_identity(&changed, &profile)
 +        );
-+
-+        let mut changed = facts.clone();
-+        changed.api_version += 1;
+ 
+         let mut changed = facts.clone();
+         changed.api_version += 1;
+-        assert_ne!(pipeline_answers_identity(&facts), pipeline_answers_identity(&changed));
 +        assert_ne!(
 +            pipeline_answers_identity(&facts, &profile),
 +            pipeline_answers_identity(&changed, &profile)
 +        );
-+
-+        let mut changed = facts.clone();
-+        changed.device_uuid[0] ^= 1;
+ 
+         let mut changed = facts.clone();
+         changed.device_uuid[0] ^= 1;
+-        assert_ne!(pipeline_answers_identity(&facts), pipeline_answers_identity(&changed));
 +        assert_ne!(
 +            pipeline_answers_identity(&facts, &profile),
 +            pipeline_answers_identity(&changed, &profile)
 +        );
-+
-+        let mut changed = facts.clone();
-+        changed.pipeline_cache_uuid[0] ^= 1;
+ 
+         let mut changed = facts.clone();
+         changed.pipeline_cache_uuid[0] ^= 1;
+-        assert_ne!(pipeline_answers_identity(&facts), pipeline_answers_identity(&changed));
 +        assert_ne!(
 +            pipeline_answers_identity(&facts, &profile),
 +            pipeline_answers_identity(&changed, &profile)
@@ -182,30 +143,31 @@ diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/answers.rs b/crates/reims-
 +            identity,
 +            pipeline_answers_identity_for_versions(&facts, &profile, 1, 2, 4).unwrap()
 +        );
-+    }
-+
-+    #[test]
-+    fn pipeline_answers_identity_refuses_missing_stable_uuids() {
+     }
+ 
+     #[test]
+     fn pipeline_answers_identity_refuses_missing_stable_uuids() {
 +        let profile = [0x11; 32];
-+        let mut facts = roomy();
-+        facts.device_uuid = [0; vk::UUID_SIZE];
+         let mut facts = roomy();
+         facts.device_uuid = [0; vk::UUID_SIZE];
+-        assert!(pipeline_answers_identity(&facts).is_none());
 +        assert!(pipeline_answers_identity(&facts, &profile).is_none());
-+
-+        let mut facts = roomy();
-+        facts.pipeline_cache_uuid = [0; vk::UUID_SIZE];
+ 
+         let mut facts = roomy();
+         facts.pipeline_cache_uuid = [0; vk::UUID_SIZE];
+-        assert!(pipeline_answers_identity(&facts).is_none());
 +        assert!(pipeline_answers_identity(&facts, &profile).is_none());
 +
 +        let facts = roomy();
 +        assert!(pipeline_answers_identity(&facts, &profile[..31]).is_none());
-+    }
+     }
  
      /// On a device of Metal's limits or more, the counts are Metal's but the rate map layers, of
-     /// which rt makes none, the flags Metal's but the Vulkan platform's own, the primitive types
-     /// the five public ones rt draws, and the heap buffer query answers rt's of the page.
 diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/device.rs b/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
+index e8834cf9059d6fcd67406d5870eeca7cac475bec..9d3fcbeb0239a0009de814b47835eee2e015fde0 100644
 --- a/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
 +++ b/crates/reims-vgpu-vulkan/src/rt_platform/device.rs
-@@ -3885,10 +3953,11 @@ impl GpuDevice<RtPlatform> for RtObj<RtDevice> {
+@@ -3885,10 +3885,11 @@ impl GpuDevice<RtPlatform> for RtObj<RtDevice> {
          identity_of(self)
      }
  
