@@ -76,3 +76,14 @@ Replaced all four positional initializers with one named-field helper that sets
 the intended TSD layout explicitly. This is a test-harness correction, not a
 runtime behavior change. Rebuild and run workqtest locally, then rerun the full
 Actions ARM64 suite. P0 remains open until it passes.
+
+R05: added gpu/perf/logs.py to normalize the existing profiling lines into
+separate host round-trip, per-client host-handler, GPU execution and completion
+delivery records. It explicitly classifies selector 0x105 as object lifecycle,
+marks delivery as an upper bound, and warns that overlapping measurement windows
+must not be added. Added four parser/report regression tests; all 16 gpu/perf
+unit tests pass. Existing Performance preflight automatically runs this suite.
+Next: capture a controlled reference workload, use the parser to separate stages,
+and create the guest benchmark path. The iOS SDK probe is still queued on
+macos-latest; this is a separate build/benchmark dependency, not a Linux test
+failure. No runtime performance change has been made yet.

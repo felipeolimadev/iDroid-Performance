@@ -53,9 +53,14 @@ differs from R00. No universal speedup has been measured.
 - --trace records command-buffer contents and detailed draw information;
   --trace-frames records display pipeline stages. Both are opt-in diagnostic
   modes and should be used only for short, targeted captures because they add work.
-- P1 should first normalize and correlate these existing measurements. Add new
-  counters only where an identified stage is currently unobservable; normal runs
-  must not gain per-call clocks, allocations or contended locks merely for profiling.
+- P1 should first normalize and correlate these existing measurements. The
+  portable parser is gpu/perf/logs.py; it keeps host round trips, host handler
+  time, actual GPU execution and completion-delivery upper bounds in separate
+  records. Run it with:
+  python3 gpu/perf/logs.py logcat.txt --json profile.json
+  or pipe adb logcat into it with '-' as the input path. Add new counters only
+  where an identified stage is currently unobservable; normal runs must not gain
+  per-call clocks, allocations or contended locks merely for profiling.
 
 ## Work queue
 
