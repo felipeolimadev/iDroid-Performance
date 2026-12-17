@@ -318,9 +318,45 @@ def format_report(data):
             if pipelines else "  no Vulkan pipelines created"
         )
         lines.append(
-            f"  {translations} shader modules translated; {loaded} loaded from cache; "
-            f"{translate_ms:.1f} ms translation time"
+            f"  {translations} shader modules translated; {loaded} kernel pipeline states loaded from cache; "
+            f"{translate_ms:.1f} ms translator time"
         )
+        render_records = latest.get("rt-render-records-read", 0)
+        render_stale = latest.get("rt-render-records-stale", 0)
+        render_translation_ms = latest.get("rt-render-translation-ns", 0) / 1_000_000
+        fragment_lowerings = latest.get("rt-fragment-lowerings", 0)
+        fragment_lowering_ms = latest.get("rt-fragment-lowering-ns", 0) / 1_000_000
+        if render_records or render_stale:
+            lines.append(
+                f"  render reflection cache: {render_records} records reused; "
+                f"{render_stale} stale records required re-translation"
+            )
+        if render_translation_ms or fragment_lowerings:
+            lines.append(
+                f"  render translation: {render_translation_ms:.1f} ms; "
+                f"{fragment_lowerings} fragment functions lowered in {fragment_lowering_ms:.1f} ms"
+            )
+        render_makes = latest.get("rt-render-content-makes", 0)
+        front_made = latest.get("rt-front-libraries-made", 0)
+        front_found = latest.get("rt-front-libraries-found", 0)
+        back_made = latest.get("rt-back-libraries-made", 0)
+        back_found = latest.get("rt-back-libraries-found", 0)
+        linked = latest.get("rt-pipelines-linked", 0)
+        libraries = latest.get("rt-libraries-made", 0)
+        if render_makes or front_made or back_made or linked:
+            lines.append(
+                f"  render pipeline builds: {render_makes} content makes; "
+                f"front libraries {front_made} made/{front_found} reused; "
+                f"back libraries {back_made} made/{back_found} reused; "
+                f"{linked} links from {libraries} libraries"
+            )
+        cache_written = latest.get("rt-cache-bytes-written", 0)
+        cache_dropped = latest.get("rt-cache-writes-dropped", 0)
+        if cache_written or cache_dropped:
+            lines.append(
+                f"  runtime cache writes: {cache_written / 1024:.1f} KiB; "
+                f"{cache_dropped} writes dropped under pressure"
+            )
         unfinished = latest.get("rt-first-use-unfinished-waits", 0)
         unfinished_ms = latest.get("rt-first-use-unfinished-wait-ns", 0) / 1_000_000
         unfinished_max = latest.get("rt-first-use-unfinished-wait-max-ns", 0) / 1_000_000
@@ -336,10 +372,15 @@ def format_report(data):
         cache_bytes = latest.get("rt-pipeline-cache-bytes-most", 0)
         cache_replaced = latest.get("rt-pipeline-caches-replaced", 0)
         cache_skipped = latest.get("rt-pipeline-cache-writes-skipped", 0)
+        cache_looks_skipped = latest.get("rt-pipeline-cache-looks-skipped", 0)
         lines.append(
             f"  VkPipelineCache peak observed: {cache_bytes / 1024:.1f} KiB; "
-            f"{cache_replaced} replacements, {cache_skipped} over-cap writes skipped"
+            f"{cache_replaced} replacements, {cache_skipped} over-cap writes skipped, "
+            f"{cache_looks_skipped} reaper looks skipped"
         )
+        before_seed = latest.get("rt-creations-before-seed", 0)
+        if before_seed:
+            lines.append(f"  {before_seed} Vulkan pipeline creations preceded cache seeding")
     total = sum(len(records) for records in data.values())
     if not total:
         lines.append("No recognized iDroid GPU profiling records.")
